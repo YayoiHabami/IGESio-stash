@@ -441,6 +441,15 @@ void EntityRenderer::Initialize() {
     EnableTransparency(settings_.enable_transparency);
 }
 
+bool EntityRenderer::IsShaderAvailable(const ShaderId id) const {
+    if (gl_ == nullptr) return false;
+
+    const auto* info = ShaderRegistry::Get(id);
+    if (info == nullptr || info->code.IsIncomplete()) return false;
+
+    return gl_->ContextVersion() >= info->min_gl_version;
+}
+
 void EntityRenderer::Cleanup() {
     // 描画オブジェクトのクリーンアップ (nullptrは負キャッシュのためスキップ.
     // 各オブジェクトは生成時のGLバックエンドを自前で保持する)
@@ -936,6 +945,12 @@ void EntityRenderer::ExecuteDrawList(const DrawContext& ctx) {
         gl::Uint program = program_id;
         ShaderId effective_id = shader_id;
         const ShaderOverride* shader_override = FindShaderOverride(shader_id);
+        // 差し替え先がこのコンテキストで使用できない場合は、差し替えずに
+        // 元のシェーダーで描画する
+        if (shader_override != nullptr &&
+            !IsShaderAvailable(shader_override->shader)) {
+            shader_override = nullptr;
+        }
         if (shader_override != nullptr) {
             const auto pit = shader_programs_.find(shader_override->shader);
             if (pit == shader_programs_.end()) {
@@ -1399,6 +1414,10 @@ void EntityRenderer::CompilePendingShaders() {
         const auto* info = ShaderRegistry::Get(id);
         // センチネル (kComposite/kNone) 等、コードを持たない定義は対象外
         if (info == nullptr || info->code.IsIncomplete()) continue;
+        // コンテキストのバージョンが要求に満たないシェーダーはコンパイルしない.
+        // プログラムを持たないシェーダーは描画リストに入らないため、これを使う
+        // 描画は行われない
+        if (gl_->ContextVersion() < info->min_gl_version) continue;
 
         // 組み込みGLSLスニペットのインクルードを展開する
         ShaderCode code;

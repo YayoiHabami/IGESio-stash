@@ -64,6 +64,7 @@ set_source_files_properties(${_graphics_shader_generated}
 add_library(igesio_graphics STATIC
     ${_graphics_shader_generated}
 
+    core/buffer_texture.cpp
     core/camera.cpp
     core/texture.cpp
     core/i_entity_graphics.cpp

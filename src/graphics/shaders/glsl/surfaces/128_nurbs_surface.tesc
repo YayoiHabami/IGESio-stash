@@ -3,14 +3,14 @@
 // THIS CODE REQUIRES THE FOLLOWING VARIABLES TO BE BOUND:
 // - EntityDependent (uniform):
 //   - numRefPointsU, numRefPointsV (uniform int)
-// - EntityDependent (SSBO; std430):
-//   - refPoints (vec3[] - binding=3)
+// - EntityDependent (buffer texture; RGBA32F):
+//   - refPoints (uniform samplerBuffer) - xyz = point on the surface
 // - General:
 //   - model (uniform mat4)
 //   - view (uniform mat4)
 //   - projection (uniform mat4)
 //   - viewportSize (uniform vec2)
-#version 430 core
+#version 410 core
 layout (vertices = 1) out;
 
 // constants
@@ -28,9 +28,12 @@ uniform vec2 viewportSize;
 // reference points (grid of points on the surface)
 uniform int numRefPointsU;
 uniform int numRefPointsV;
-layout(std430, binding = 3) buffer RefPointsBuffer {
-    vec3 refPoints[];
-};
+uniform samplerBuffer refPoints;
+
+// Helper to fetch the index-th reference point
+vec3 getRefPoint(int index) {
+    return texelFetch(refPoints, index).xyz;
+}
 
 // Helper to project a point to 2D screen space
 vec2 projectToScreen(vec3 pos, mat4 pvm) {
@@ -45,9 +48,9 @@ void main() {
     // Approximate the screen-space size in U and V directions
     float totalDistU = 0.0;
     for (int j = 0; j < numRefPointsV; ++j) {
-        vec2 prevScreenPos = projectToScreen(refPoints[j], pvm);
+        vec2 prevScreenPos = projectToScreen(getRefPoint(j), pvm);
         for (int i = 1; i < numRefPointsU; ++i) {
-            vec2 currentScreenPos = projectToScreen(refPoints[i * numRefPointsV + j], pvm);
+            vec2 currentScreenPos = projectToScreen(getRefPoint(i * numRefPointsV + j), pvm);
             totalDistU += distance(prevScreenPos, currentScreenPos);
             prevScreenPos = currentScreenPos;
         }
@@ -55,9 +58,9 @@ void main() {
 
     float totalDistV = 0.0;
     for (int i = 0; i < numRefPointsU; ++i) {
-        vec2 prevScreenPos = projectToScreen(refPoints[i * numRefPointsV], pvm);
+        vec2 prevScreenPos = projectToScreen(getRefPoint(i * numRefPointsV), pvm);
         for (int j = 1; j < numRefPointsV; ++j) {
-            vec2 currentScreenPos = projectToScreen(refPoints[i * numRefPointsV + j], pvm);
+            vec2 currentScreenPos = projectToScreen(getRefPoint(i * numRefPointsV + j), pvm);
             totalDistV += distance(prevScreenPos, currentScreenPos);
             prevScreenPos = currentScreenPos;
         }

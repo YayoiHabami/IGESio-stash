@@ -3,14 +3,14 @@
 // THIS CODE REQUIRES THE FOLLOWING VARIABLES TO BE BOUND:
 // - Entity Dependent (uniform):
 //   - numRefPoints (uniform int)
-// - Entity Dependent (SSBO; std430):
-//   - refPoints (vec3[])
+// - Entity Dependent (buffer texture; RGBA32F):
+//   - refPoints (uniform samplerBuffer) - xyz = point on the curve
 // - General:
 //   - model (uniform mat4)
 //   - view (uniform mat4)
 //   - projection (uniform mat4)
 //   - viewportSize (uniform vec2)
-#version 430 core
+#version 410 core
 layout (vertices = 1) out;
 
 // constants
@@ -27,9 +27,7 @@ uniform vec2 viewportSize;
 
 // reference points (points on the curve)
 uniform int numRefPoints;
-layout(std430, binding = 2) buffer RefPoints {
-    vec3 refPoints[];
-};
+uniform samplerBuffer refPoints;
 
 void main() {
     // to avoid compiler warnings
@@ -40,12 +38,12 @@ void main() {
     float totalScreenDistance = 0.0;
 
     // Convert the first point to screen coordinates
-    vec4 clipPos = pvm * vec4(refPoints[0], 1.0);
+    vec4 clipPos = pvm * vec4(texelFetch(refPoints, 0).xyz, 1.0);
     vec2 prevScreenPos = (clipPos.xy / clipPos.w + 1.0) / 2.0 * viewportSize;
 
     // Process subsequent points and accumulate distances between each point
     for (int i = 1; i < numRefPoints; ++i) {
-        clipPos = pvm * vec4(refPoints[i], 1.0);
+        clipPos = pvm * vec4(texelFetch(refPoints, i).xyz, 1.0);
         vec2 currentScreenPos = (clipPos.xy / clipPos.w + 1.0) / 2.0 * viewportSize;
         totalScreenDistance += distance(prevScreenPos, currentScreenPos);
         prevScreenPos = currentScreenPos;

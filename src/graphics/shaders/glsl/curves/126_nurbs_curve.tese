@@ -5,14 +5,15 @@
 //   - degreeT (uniform int)
 //   - numCtrlPointsT (uniform int)
 //   - paramRangeT (uniform vec2)
-// - EntityDependent (SSBO; std430)
-//   - knotsT (float[] - binding=0)
-//   - controlPointsWithWeightsT (vec4[] - binding=1)
+// - EntityDependent (buffer texture)
+//   - knotsT (uniform samplerBuffer; R32F) - r = knot value
+//   - controlPointsWithWeightsT (uniform samplerBuffer; RGBA32F)
+//     - xyz = control point, w = weight
 // - General:
 //   - model (uniform mat4)
 //   - view (uniform mat4)
 //   - projection (uniform mat4)
-#version 430 core
+#version 410 core
 layout (isolines, equal_spacing, ccw) in;
 
 // constants
@@ -23,18 +24,22 @@ uniform int degreeT;
 uniform int numCtrlPointsT;
 uniform vec2 paramRangeT;  // [start, end]
 
-// Use Shader Storage Buffer Objects (SSBOs) for large data arrays
-layout(std430, binding = 0) buffer KnotBufferT {
-    float knotsT[];
-};
-layout(std430, binding = 1) buffer ControlPointBufferT {
-    vec4 controlPointsWithWeightsT[]; // vec4(x, y, z, weight)
-};
+// Use buffer textures for large data arrays
+uniform samplerBuffer knotsT;
+uniform samplerBuffer controlPointsWithWeightsT; // vec4(x, y, z, weight)
 
 // transformation
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
+
+// Accessors required by nurbs_curve_prop.glsl
+float getKnotT(int i) {
+    return texelFetch(knotsT, i).r;
+}
+vec4 getControlPointT(int i) {
+    return texelFetch(controlPointsWithWeightsT, i);
+}
 
 #include "glsl/common/nurbs_curve_prop.glsl"
 

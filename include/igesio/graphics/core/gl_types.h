@@ -24,6 +24,71 @@ namespace igesio::graphics {
 /// @note 利用側は`reinterpret_cast<GLProcLoader>(glfwGetProcAddress)`等で渡す
 using GLProcLoader = void* (*)(const char*);
 
+/// @brief OpenGLコンテキストのバージョン
+/// @note `IOpenGL::ContextVersion`の戻り値と、シェーダーが要求する最低バージョン
+///       (`ShaderInfo::min_gl_version`) の表現に用いる
+struct GLVersion {
+    /// @brief メジャーバージョン
+    int major = 0;
+    /// @brief マイナーバージョン
+    int minor = 0;
+};
+
+/// @brief 2つのバージョンが等しいか判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return メジャーバージョンとマイナーバージョンがともに等しい場合はtrue
+constexpr bool operator==(const GLVersion& lhs, const GLVersion& rhs) {
+    return lhs.major == rhs.major && lhs.minor == rhs.minor;
+}
+
+/// @brief 2つのバージョンが異なるか判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return メジャーバージョンとマイナーバージョンのいずれかが異なる場合はtrue
+constexpr bool operator!=(const GLVersion& lhs, const GLVersion& rhs) {
+    return !(lhs == rhs);
+}
+
+/// @brief 左辺のバージョンが右辺より古いか判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return lhsがrhsより古い場合はtrue
+constexpr bool operator<(const GLVersion& lhs, const GLVersion& rhs) {
+    return lhs.major < rhs.major ||
+           (lhs.major == rhs.major && lhs.minor < rhs.minor);
+}
+
+/// @brief 左辺のバージョンが右辺より新しいか判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return lhsがrhsより新しい場合はtrue
+constexpr bool operator>(const GLVersion& lhs, const GLVersion& rhs) {
+    return rhs < lhs;
+}
+
+/// @brief 左辺のバージョンが右辺以下か判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return lhsがrhsと同じか、rhsより古い場合はtrue
+constexpr bool operator<=(const GLVersion& lhs, const GLVersion& rhs) {
+    return !(rhs < lhs);
+}
+
+/// @brief 左辺のバージョンが右辺以上か判定する
+/// @param lhs 左辺のバージョン
+/// @param rhs 右辺のバージョン
+/// @return lhsがrhsと同じか、rhsより新しい場合はtrue
+constexpr bool operator>=(const GLVersion& lhs, const GLVersion& rhs) {
+    return !(lhs < rhs);
+}
+
+/// @brief graphicsモジュールが要求する最低のOpenGLバージョン (coreプロファイル)
+/// @note `IOpenGL`の関数はすべてこのバージョンで使用できる. これより新しい
+///       バージョンで追加された機能は、コンテキストが対応する場合にのみ使える
+///       任意機能として扱う (`IOpenGL::GL43`を参照).
+constexpr GLVersion kMinGLVersion = {4, 1};
+
 /// @brief OpenGLの型・定数をglad非依存で表現する名前空間
 /// @note 型エイリアスはglad (khrplatform) の定義とビット互換.
 namespace gl {
@@ -48,6 +113,8 @@ using Bitfield = std::uint32_t;
 using Char = char;
 /// @brief OpenGLのGLsizeiptr相当の型エイリアス
 using Sizeiptr = std::ptrdiff_t;
+/// @brief OpenGLのGLintptr相当の型エイリアス
+using Intptr = std::ptrdiff_t;
 
 // 真偽・エラー
 constexpr Enum kFalse   = 0;  // GL_FALSE
@@ -76,11 +143,19 @@ constexpr Enum kTextureMinFilter = 0x2801;  // GL_TEXTURE_MIN_FILTER
 constexpr Enum kTextureWrapS     = 0x2802;  // GL_TEXTURE_WRAP_S
 constexpr Enum kTextureWrapT     = 0x2803;  // GL_TEXTURE_WRAP_T
 constexpr Enum kClampToEdge      = 0x812F;  // GL_CLAMP_TO_EDGE
+// バッファテクスチャ
+constexpr Enum kTextureBuffer = 0x8C2A;  // GL_TEXTURE_BUFFER
+constexpr Enum kR32F          = 0x822E;  // GL_R32F
+constexpr Enum kRgba32F       = 0x8814;  // GL_RGBA32F
 // バッファ
 constexpr Enum kArrayBuffer         = 0x8892;  // GL_ARRAY_BUFFER
 constexpr Enum kElementArrayBuffer  = 0x8893;  // GL_ELEMENT_ARRAY_BUFFER
-constexpr Enum kShaderStorageBuffer = 0x90D2;  // GL_SHADER_STORAGE_BUFFER
 constexpr Enum kStaticDraw          = 0x88E4;  // GL_STATIC_DRAW
+// OpenGL 4.2以降の機能 (IOpenGL::GL43がnullptrでないコンテキストでのみ使用できる)
+constexpr Enum kShaderStorageBuffer = 0x90D2;  // GL_SHADER_STORAGE_BUFFER
+constexpr Enum kComputeShader       = 0x91B9;  // GL_COMPUTE_SHADER
+constexpr Bitfield kShaderStorageBarrierBit = 0x00002000;  // GL_SHADER_STORAGE_BARRIER_BIT
+constexpr Bitfield kAllBarrierBits          = 0xFFFFFFFF;  // GL_ALL_BARRIER_BITS
 // 状態・ケイパビリティ
 constexpr Enum kDepthTest        = 0x0B71;  // GL_DEPTH_TEST
 constexpr Enum kBlend            = 0x0BE2;  // GL_BLEND

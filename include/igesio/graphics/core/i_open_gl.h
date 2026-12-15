@@ -16,17 +16,65 @@
 
 namespace igesio::graphics {
 
+/// @brief OpenGL 4.2〜4.3で追加された関数のインターフェース
+/// @note コンテキストがOpenGL 4.3以上の場合にのみ`IOpenGL::GL43`から取得できる
+///       任意機能. OpenGL 4.1までのコンテキスト (macOS等) では取得できない.
+/// @note コンピュートシェーダーのコンパイルとリンクには`IOpenGL::CreateShader`
+///       (`gl::kComputeShader`を指定) と`IOpenGL::LinkProgram`を用い、
+///       シェーダーストレージバッファのバインドには`IOpenGL::BindBufferBase`
+///       (`gl::kShaderStorageBuffer`を指定) を用いる.
+class IOpenGL43 {
+ public:
+    /// @brief デストラクタ
+    virtual ~IOpenGL43() = default;
+
+    /// @note OpenGL 4.3~
+    virtual void DispatchCompute(gl::Uint num_groups_x, gl::Uint num_groups_y,
+                                 gl::Uint num_groups_z) = 0;
+    /// @note OpenGL 4.2~ (glMemoryBarrier).
+    ///       Windowsヘッダーの`MemoryBarrier`マクロと衝突するためGLを付す
+    virtual void GLMemoryBarrier(gl::Bitfield barriers) = 0;
+};
+
 /// @brief OpenGL関数のインターフェース
 /// @note OpenGLの関数をラップするインターフェース.
 ///       例えば`glViewport`は、`IOpenGL::Viewport`として定義される.
 ///       また、OpenGL 2.0以降の関数については、`@note OpenGL 3.0~`のように、
 ///       要求するバージョンを明記する.
+/// @note このインターフェースの関数は、すべて`kMinGLVersion` (OpenGL 4.1) の
+///       コンテキストで使用できる. それより新しいバージョンで追加された関数は、
+///       バージョンごとの別インターフェース (`IOpenGL43`) に分け、コンテキストが
+///       対応する場合にのみ取得できるようにする.
 /// @note このインターフェースは、OpenGLの関数を抽象化し、
 ///       テストやモックを容易にするために使用される.
 class IOpenGL {
  public:
     /// @brief デストラクタ
     virtual ~IOpenGL() = default;
+
+
+
+    /**
+     * コンテキストの能力 (OpenGLの関数は呼ばない)
+     */
+
+    /// @brief コンテキストのOpenGLバージョンを取得する
+    /// @return バックエンドの生成時に確定した値
+    /// @note OpenGLの関数を呼ばないため、描画オブジェクトの生成時など、
+    ///       OpenGLを呼べない段階でも使用できる
+    virtual GLVersion ContextVersion() const = 0;
+
+    /// @brief バッファテクスチャが保持できるテクセル数の上限を取得する
+    /// @return バックエンドの生成時に確定した値 (GL_MAX_TEXTURE_BUFFER_SIZE)
+    /// @note OpenGLの関数を呼ばない
+    virtual gl::Int MaxTextureBufferSize() const = 0;
+
+    /// @brief OpenGL 4.2〜4.3で追加された関数のインターフェースを取得する
+    /// @return コンテキストがOpenGL 4.3未満の場合はnullptr.
+    ///         nullptrでない場合、このオブジェクトが有効な間は使用できる
+    /// @note OpenGLの関数を呼ばない. コンピュートシェーダー等のOpenGL 4.3以降の
+    ///       機能を使う処理は、戻り値がnullptrでないことを確認してから行うこと
+    virtual IOpenGL43* GL43() = 0;
 
 
 
@@ -133,6 +181,8 @@ class IOpenGL {
                             const void *data, gl::Enum usage) = 0;
     virtual void DeleteBuffers(gl::Sizei n, const gl::Uint *buffers) = 0;
     virtual void GenBuffers(gl::Sizei n, gl::Uint *buffers) = 0;
+    virtual void GetBufferSubData(gl::Enum target, gl::Intptr offset,
+                                  gl::Sizeiptr size, void *data) = 0;
 
 
 
@@ -149,6 +199,9 @@ class IOpenGL {
                             gl::Sizei width, gl::Sizei height, gl::Int border,
                             gl::Enum format, gl::Enum type, const void *data) = 0;
     virtual void TexParameteri(gl::Enum target, gl::Enum pname, gl::Int param) = 0;
+    /// @note OpenGL 3.1~
+    virtual void TexBuffer(gl::Enum target, gl::Enum internalformat,
+                           gl::Uint buffer) = 0;
 
 
 

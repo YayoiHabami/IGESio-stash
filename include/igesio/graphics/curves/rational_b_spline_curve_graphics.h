@@ -13,6 +13,7 @@
 
 #include "igesio/numerics/core/matrix.h"
 #include "igesio/entities/curves/rational_b_spline_curve.h"
+#include "igesio/graphics/core/buffer_texture.h"
 #include "igesio/graphics/core/entity_graphics.h"
 
 
@@ -22,12 +23,14 @@ namespace igesio::graphics {
 /// @brief RationalBSplineCurveエンティティの描画情報の管理クラス
 class RationalBSplineCurveGraphics
     : public EntityGraphics<entities::RationalBSplineCurve> {
-    /// @brief ノットベクトルのSSBO
-    gl::Uint knots_ssbo_ = 0;
-    /// @brief 制御点と重みのSSBO
-    gl::Uint control_with_weights_ssbo_ = 0;
-    /// @brief 参照点のSSBO
-    gl::Uint reference_points_ssbo_ = 0;
+    /// @brief ノットベクトルのバッファテクスチャ (R32F)
+    BufferTexture knots_texture_;
+    /// @brief 制御点と重みのバッファテクスチャ (RGBA32F)
+    /// @note 各テクセルのxyzが制御点、wが重み
+    BufferTexture control_with_weights_texture_;
+    /// @brief 参照点のバッファテクスチャ (RGBA32F)
+    /// @note 各テクセルのxyzが参照点 (wは使用しない)
+    BufferTexture reference_points_texture_;
 
  public:
     /// @brief コンストラクタ
@@ -59,7 +62,7 @@ class RationalBSplineCurveGraphics
     void DoSynchronize() override;
 
     /// @brief OpenGLリソースを解放する
-    /// @note SSBO等のOpenGLリソースを解放する
+    /// @note バッファテクスチャ等のOpenGLリソースを解放する
     void Cleanup() override;
 
 
@@ -72,7 +75,8 @@ class RationalBSplineCurveGraphics
     /// @brief 参照点
     /// @note テッセレーション数決定のために使用する、曲線上のいくつかの点.
     ///       これで曲線を折れ線に近似し、その画面上での長さからテッセレーション数を決定する.
-    ///       std430のSSBOによるデータ転送を行うため、4行N列の行列として保持する (4行目はダミー).
+    ///       RGBA32Fのバッファテクスチャとして転送するため、4行N列の行列として保持する
+    ///       (4行目は使用しない).
     /// @note このサイズが0の場合、描画は行わない
     MatrixXf reference_points_;
 };

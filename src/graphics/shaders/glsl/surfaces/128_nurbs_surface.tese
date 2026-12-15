@@ -5,15 +5,16 @@
 //   - degreeU, degreeV (uniform int)
 //   - numCtrlPointsU, numCtrlPointsV (uniform int)
 //   - paramRangeU, paramRangeV (uniform vec2)
-// - EntityDependent (SSBO; std430):
-//   - knotsU (float[] - binding=0)
-//   - knotsV (float[] - binding=1)
-//   - controlPointsWithWeights (vec4[] - binding=2)
+// - EntityDependent (buffer texture):
+//   - knotsU (uniform samplerBuffer; R32F) - r = knot value
+//   - knotsV (uniform samplerBuffer; R32F) - r = knot value
+//   - controlPointsWithWeights (uniform samplerBuffer; RGBA32F)
+//     - xyz = control point, w = weight
 // - General:
 //   - model (uniform mat4)
 //   - view (uniform mat4)
 //   - projection (uniform mat4)
-#version 430 core
+#version 410 core
 layout (quads, equal_spacing, ccw) in;
 
 // constants
@@ -25,16 +26,10 @@ uniform int numCtrlPointsU, numCtrlPointsV;
 uniform vec2 paramRangeU;
 uniform vec2 paramRangeV;
 
-// Use Shader Storage Buffer Objects (SSBOs) for large data arrays
-layout(std430, binding = 0) buffer KnotBufferU {
-    float knotsU[];
-};
-layout(std430, binding = 1) buffer KnotBufferV {
-    float knotsV[];
-};
-layout(std430, binding = 2) buffer ControlPointBuffer {
-    vec4 controlPointsWithWeights[]; // vec4(x, y, z, weight)
-};
+// Use buffer textures for large data arrays
+uniform samplerBuffer knotsU;
+uniform samplerBuffer knotsV;
+uniform samplerBuffer controlPointsWithWeights; // vec4(x, y, z, weight)
 
 // transformation
 uniform mat4 model;
@@ -45,6 +40,17 @@ uniform mat4 projection;
 out vec3 fragPos_WorldSpace;
 out vec3 fragNormal_WorldSpace;
 out vec2 fragTexCoord;
+
+// Accessors required by nurbs_surface_prop.glsl
+float getKnotU(int i) {
+    return texelFetch(knotsU, i).r;
+}
+float getKnotV(int i) {
+    return texelFetch(knotsV, i).r;
+}
+vec4 getControlPoint(int i) {
+    return texelFetch(controlPointsWithWeights, i);
+}
 
 #include "glsl/common/nurbs_surface_prop.glsl"
 

@@ -29,7 +29,7 @@ namespace gl = igesio::graphics::gl;
 /// @brief 点描画用カスタムシェーダーの頂点シェーダー
 /// @note gl_PointSizeをuniform (uPointSize) で指定する. view/projectionは
 ///       レンダラが設定し、model/mainColor/uPointSizeは描画クラスが設定する.
-const char* kFramePointVert = R"(#version 430 core
+const char* kFramePointVert = R"(#version 410 core
 layout (location = 0) in vec3 aPos;
 uniform mat4 model;
 uniform mat4 view;
@@ -42,7 +42,7 @@ void main() {
 )";
 
 /// @brief 点描画用カスタムシェーダーのフラグメントシェーダー
-const char* kFramePointFrag = R"(#version 430 core
+const char* kFramePointFrag = R"(#version 410 core
 out vec4 FragColor;
 uniform vec4 mainColor;
 void main() {
@@ -53,7 +53,7 @@ void main() {
 /// @brief 軸描画用カスタムシェーダーの頂点シェーダー
 /// @note クリップ空間へ変換するのみ (太線化はジオメトリシェーダーで行う).
 ///       view/projectionはレンダラが、model等は描画クラスが設定する.
-const char* kFrameLineVert = R"(#version 430 core
+const char* kFrameLineVert = R"(#version 410 core
 layout (location = 0) in vec3 aPos;
 uniform mat4 model;
 uniform mat4 view;

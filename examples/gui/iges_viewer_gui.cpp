@@ -32,6 +32,8 @@
 #include <igesio/extensions/obj.h>
 #endif  // IGESIO_OBJ_EXTENSION_ENABLED
 
+#include "./gl_context.h"
+
 namespace {
 
 using IgesViewerGUI = igesio::graphics::IgesViewerGUI;
@@ -177,19 +179,14 @@ IgesViewerGUI::IgesViewerGUI(
         throw std::runtime_error("Failed to initialize GLFW");
     }
 
-    // graphicsモジュールはテッセレーション (GL 4.0) とSSBO (GL 4.3) を
-    // 使用するため、4.3 coreプロファイルのコンテキストを要求する
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    // coreプロファイル要求時のmacOSで必須のヒント (他環境では実質無影響)
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     if (msaa_samples > 0) {
         glfwWindowHint(GLFW_SAMPLES, msaa_samples);
         msaa_samples_ = msaa_samples;
     }
 
-    window_ = glfwCreateWindow(width, height, "IGES Viewer", NULL, NULL);
+    // graphicsモジュールはOpenGL 4.1 core以上で動作する. OpenGL 4.3以降の
+    // 機能を使う拡張も有効にできるよう、利用可能な最新のコンテキストを要求する
+    window_ = CreateWindowWithLatestGLContext(width, height, "IGES Viewer");
     if (!window_) {
         glfwTerminate();
         throw std::runtime_error("Failed to create GLFW window");
@@ -200,7 +197,7 @@ IgesViewerGUI::IgesViewerGUI(
     glfwSwapInterval(1);
 
     // コンテキストをカレント化した後にGLバックエンドをロードしてレンダラへ設定する
-    // (CreateGLBackendはロード失敗時およびGL 4.3未満のコンテキストで
+    // (CreateGLBackendはロード失敗時およびGL 4.1未満のコンテキストで
     //  ImplementationErrorを投げる)
     try {
         renderer_.SetGLBackend(CreateGLBackend(
@@ -217,7 +214,7 @@ IgesViewerGUI::IgesViewerGUI(
     ImGui::CreateContext();
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(window_, true);
-    ImGui_ImplOpenGL3_Init("#version 430 core");
+    ImGui_ImplOpenGL3_Init(kImGuiGlslVersion);
 
     // 透過描画を有効化 (色/不透明度オーバーライドの表現用)
     renderer_.EnableTransparency(true);

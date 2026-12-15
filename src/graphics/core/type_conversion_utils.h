@@ -23,6 +23,15 @@ std::vector<float> ConvertToFloatVector(
     return result;
 }
 
+/// @brief float行列の全要素をstd::vector<float>に変換する
+/// @tparam Matrix 要素型がfloatで、`data()`と`size()`を持つ行列型
+/// @param matrix 変換する行列
+/// @return 行列の格納順 (列優先) に並べた全要素
+template <typename Matrix>
+std::vector<float> ConvertMatrixToFloatVector(const Matrix& matrix) {
+    return std::vector<float>(matrix.data(), matrix.data() + matrix.size());
+}
+
 }  // namespace igesio::graphics
 
 #endif  // IGESIO_GRAPHICS_CORE_TYPE_CONVERSION_UTILS_H_

@@ -13,7 +13,6 @@
 
 #include <memory>
 #include <string>
-#include <utility>
 
 #include <glad/gl.h>
 
@@ -51,10 +50,16 @@ static_assert(gl::kTextureMinFilter == GL_TEXTURE_MIN_FILTER, "gl::kTextureMinFi
 static_assert(gl::kTextureWrapS == GL_TEXTURE_WRAP_S, "gl::kTextureWrapS mismatch");
 static_assert(gl::kTextureWrapT == GL_TEXTURE_WRAP_T, "gl::kTextureWrapT mismatch");
 static_assert(gl::kClampToEdge == GL_CLAMP_TO_EDGE, "gl::kClampToEdge mismatch");
+static_assert(gl::kTextureBuffer == GL_TEXTURE_BUFFER, "gl::kTextureBuffer mismatch");
+static_assert(gl::kR32F == GL_R32F, "gl::kR32F mismatch");
+static_assert(gl::kRgba32F == GL_RGBA32F, "gl::kRgba32F mismatch");
 static_assert(gl::kArrayBuffer == GL_ARRAY_BUFFER, "gl::kArrayBuffer mismatch");
 static_assert(gl::kElementArrayBuffer == GL_ELEMENT_ARRAY_BUFFER, "gl::kElementArrayBuffer mismatch");
-static_assert(gl::kShaderStorageBuffer == GL_SHADER_STORAGE_BUFFER, "gl::kShaderStorageBuffer mismatch");
 static_assert(gl::kStaticDraw == GL_STATIC_DRAW, "gl::kStaticDraw mismatch");
+static_assert(gl::kShaderStorageBuffer == GL_SHADER_STORAGE_BUFFER, "gl::kShaderStorageBuffer mismatch");
+static_assert(gl::kComputeShader == GL_COMPUTE_SHADER, "gl::kComputeShader mismatch");
+static_assert(gl::kShaderStorageBarrierBit == GL_SHADER_STORAGE_BARRIER_BIT, "gl::kShaderStorageBarrierBit mismatch");
+static_assert(gl::kAllBarrierBits == GL_ALL_BARRIER_BITS, "gl::kAllBarrierBits mismatch");
 static_assert(gl::kDepthTest == GL_DEPTH_TEST, "gl::kDepthTest mismatch");
 static_assert(gl::kBlend == GL_BLEND, "gl::kBlend mismatch");
 static_assert(gl::kMultisample == GL_MULTISAMPLE, "gl::kMultisample mismatch");
@@ -90,45 +95,58 @@ static_assert(sizeof(gl::Float) == sizeof(GLfloat), "gl::Float size mismatch");
 static_assert(sizeof(gl::Boolean) == sizeof(GLboolean), "gl::Boolean size mismatch");
 static_assert(sizeof(gl::Bitfield) == sizeof(GLbitfield), "gl::Bitfield size mismatch");
 static_assert(sizeof(gl::Sizeiptr) == sizeof(GLsizeiptr), "gl::Sizeiptr size mismatch");
+static_assert(sizeof(gl::Intptr) == sizeof(GLintptr), "gl::Intptr size mismatch");
 
 
 
-/// @brief graphicsモジュールが要求する最低GLメジャーバージョン
-/// @note 曲線描画のテッセレーション (GL 4.0) と、NURBS曲線・曲面の
-///       パラメータ転送に用いるSSBO (GL 4.3) に依存するため、
-///       4.3 core以上のコンテキストを必須とする.
-constexpr gl::Int kMinGLMajorVersion = 4;
-/// @brief graphicsモジュールが要求する最低GLマイナーバージョン
-constexpr gl::Int kMinGLMinorVersion = 3;
+/// @brief `IOpenGL43`の関数が使用できる最低のOpenGLバージョン
+constexpr GLVersion kGL43Version = {4, 3};
 
 
 
 /// @brief OpenGLの関数をラップする具象クラス
 /// @note MX生成された`GladGLContext`をメンバに持ち、各メソッドは`ctx_.Xxx(...)`を呼ぶ.
 ///       グローバルな`glXxx`は使用しない (コンテキスト固有の関数ポインタを用いる).
-class OpenGL : public IOpenGL {
+/// @note gladはコンテキストのバージョンまでの関数だけをロードするため、
+///       OpenGL 4.3未満のコンテキストでは`IOpenGL43`の関数ポインタはnullになる.
+///       これらの関数は`GL43`がnullptrでない場合にのみ呼び出される.
+class OpenGL : public IOpenGL, public IOpenGL43 {
  public:
     /// @brief デストラクタ
     ~OpenGL() override = default;
 
-    /// @brief コンテキストへ関数ポインタをロードする
+    /// @brief コンテキストへ関数ポインタをロードし、コンテキストの能力を取得する
     /// @param loader getProcAddress互換のローダ
     /// @return 成功した場合はtrue
     /// @note 呼び出し時にOpenGLコンテキストをカレントにしておくこと
     bool Load(GLProcLoader loader) {
-        return gladLoadGLContext(
-                &ctx_, reinterpret_cast<GLADloadfunc>(loader)) != 0;
-    }
+        if (gladLoadGLContext(
+                &ctx_, reinterpret_cast<GLADloadfunc>(loader)) == 0) {
+            return false;
+        }
 
-    /// @brief カレントコンテキストのGLバージョンを取得する
-    /// @return {メジャーバージョン, マイナーバージョン}
-    /// @note `Load`の成功後に呼ぶこと
-    std::pair<gl::Int, gl::Int> GetContextVersion() {
         gl::Int major = 0;
         gl::Int minor = 0;
         ctx_.GetIntegerv(GL_MAJOR_VERSION, &major);
         ctx_.GetIntegerv(GL_MINOR_VERSION, &minor);
-        return {major, minor};
+        version_ = GLVersion{major, minor};
+        ctx_.GetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &max_texture_buffer_size_);
+        return true;
+    }
+
+
+
+    /**
+     * コンテキストの能力
+     */
+
+    GLVersion ContextVersion() const override { return version_; }
+    gl::Int MaxTextureBufferSize() const override {
+        return max_texture_buffer_size_;
+    }
+    IOpenGL43* GL43() override {
+        if (version_ < kGL43Version) return nullptr;
+        return this;
     }
 
 
@@ -307,6 +325,10 @@ class OpenGL : public IOpenGL {
     void GenBuffers(gl::Sizei n, gl::Uint *buffers) override {
         ctx_.GenBuffers(n, buffers);
     }
+    void GetBufferSubData(gl::Enum target, gl::Intptr offset,
+                          gl::Sizeiptr size, void *data) override {
+        ctx_.GetBufferSubData(target, offset, size, data);
+    }
 
 
 
@@ -337,6 +359,10 @@ class OpenGL : public IOpenGL {
     }
     void TexParameteri(gl::Enum target, gl::Enum pname, gl::Int param) override {
         ctx_.TexParameteri(target, pname, param);
+    }
+    void TexBuffer(gl::Enum target, gl::Enum internalformat,
+                   gl::Uint buffer) override {
+        ctx_.TexBuffer(target, internalformat, buffer);
     }
 
 
@@ -439,9 +465,27 @@ class OpenGL : public IOpenGL {
     }
     gl::Enum GetError() override { return ctx_.GetError(); }
 
+
+
+    /**
+     * IOpenGL43 (OpenGL 4.2〜4.3)
+     */
+
+    void DispatchCompute(gl::Uint num_groups_x, gl::Uint num_groups_y,
+                         gl::Uint num_groups_z) override {
+        ctx_.DispatchCompute(num_groups_x, num_groups_y, num_groups_z);
+    }
+    void GLMemoryBarrier(gl::Bitfield barriers) override {
+        ctx_.MemoryBarrier(barriers);
+    }
+
  private:
     /// @brief MX生成されたコンテキスト固有の関数ポインタ群
     GladGLContext ctx_ = {};
+    /// @brief コンテキストのOpenGLバージョン (`Load`で確定する)
+    GLVersion version_;
+    /// @brief バッファテクスチャのテクセル数の上限 (`Load`で確定する)
+    gl::Int max_texture_buffer_size_ = 0;
 };
 
 }  // namespace
@@ -454,17 +498,18 @@ std::shared_ptr<IOpenGL> CreateGLBackend(GLProcLoader loader) {
         throw igesio::ImplementationError(
                 "Failed to load OpenGL functions via the provided loader");
     }
-    // 4.3未満のコンテキストではテッセレーション (GL 4.0) やSSBO (GL 4.3) の
+    // kMinGLVersion未満のコンテキストでは、テッセレーション (GL 4.0) 等の
     // 関数ポインタがnullのままロードに成功してしまい、描画時のクラッシュに
     // つながる. ここで検出し、明確なエラーとして報告する.
-    const auto [major, minor] = impl->GetContextVersion();
-    if (major * 10 + minor < kMinGLMajorVersion * 10 + kMinGLMinorVersion) {
+    const GLVersion version = impl->ContextVersion();
+    if (version < kMinGLVersion) {
         throw igesio::ImplementationError(
-                "OpenGL " + std::to_string(kMinGLMajorVersion) + "." +
-                std::to_string(kMinGLMinorVersion) +
+                "OpenGL " + std::to_string(kMinGLVersion.major) + "." +
+                std::to_string(kMinGLVersion.minor) +
                 " (core profile) or later is required for the graphics"
                 " module, but the current context is OpenGL " +
-                std::to_string(major) + "." + std::to_string(minor));
+                std::to_string(version.major) + "." +
+                std::to_string(version.minor));
     }
     return impl;
 }

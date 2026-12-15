@@ -18,6 +18,18 @@ namespace {
 
 using igesio::graphics::RationalBSplineSurfaceGraphics;
 
+/// @brief u方向のノットベクトルのバッファテクスチャを割り当てる
+///        テクスチャユニット番号
+constexpr igesio::graphics::gl::Int kKnotsUUnit =
+        igesio::graphics::kFirstBufferTextureUnit;
+/// @brief v方向のノットベクトルのバッファテクスチャを割り当てる
+///        テクスチャユニット番号
+constexpr igesio::graphics::gl::Int kKnotsVUnit = kKnotsUUnit + 1;
+/// @brief 制御点と重みのバッファテクスチャを割り当てるテクスチャユニット番号
+constexpr igesio::graphics::gl::Int kControlPointsUnit = kKnotsUUnit + 2;
+/// @brief 参照点のバッファテクスチャを割り当てるテクスチャユニット番号
+constexpr igesio::graphics::gl::Int kReferencePointsUnit = kKnotsUUnit + 3;
+
 }  // namespace
 
 
@@ -26,6 +38,10 @@ RationalBSplineSurfaceGraphics::RationalBSplineSurfaceGraphics(
         const std::shared_ptr<const entities::RationalBSplineSurface>& entity,
         const std::shared_ptr<IOpenGL>& gl)
         : EntityGraphics(entity, gl, ShaderId::kRationalBSplineSurface, true),
+          knots_u_texture_(gl),
+          knots_v_texture_(gl),
+          control_with_weights_texture_(gl),
+          reference_points_texture_(gl),
           edge_buffer_(gl) {
     // 同期 (CPU構築+GL転送) はレンダラのreconcile経路が駆動する (ctorでは行わない)
 }
@@ -54,11 +70,16 @@ void RationalBSplineSurfaceGraphics::DrawImpl(
     gl_->Uniform1i(gl_->GetUniformLocation(shader, "numCtrlPointsU"), num_ctrl_u);
     gl_->Uniform1i(gl_->GetUniformLocation(shader, "numCtrlPointsV"), num_ctrl_v);
 
-    // SSBOをバインドする
-    gl_->BindBufferBase(gl::kShaderStorageBuffer, 0, knots_u_ssbo_);
-    gl_->BindBufferBase(gl::kShaderStorageBuffer, 1, knots_v_ssbo_);
-    gl_->BindBufferBase(gl::kShaderStorageBuffer, 2, control_with_weights_ssbo_);
-    gl_->BindBufferBase(gl::kShaderStorageBuffer, 3, reference_points_ssbo_);
+    // バッファテクスチャをバインドし、シェーダーのサンプラーに関連付ける.
+    // ユニット0は面のテクスチャ (textureSampler) が使用するため、1番以降を使う
+    knots_u_texture_.BindToSampler(shader, "knotsU", kKnotsUUnit);
+    knots_v_texture_.BindToSampler(shader, "knotsV", kKnotsVUnit);
+    control_with_weights_texture_.BindToSampler(
+            shader, "controlPointsWithWeights", kControlPointsUnit);
+    reference_points_texture_.BindToSampler(
+            shader, "refPoints", kReferencePointsUnit);
+    // 以降のテクスチャ操作がユニット0を対象とするよう、アクティブなユニットを戻す
+    gl_->ActiveTexture(gl::kTexture0);
 
     gl_->Uniform2f(gl_->GetUniformLocation(shader, "paramRangeU"),
                    entity_->GetURange()[0], entity_->GetURange()[1]);
@@ -113,29 +134,8 @@ void RationalBSplineSurfaceGraphics::DoSynchronize() {
     } else if (reference_points_.cols() == 0) {
         return;
     }
-    // 参照点のSSBOの生成とデータ転送
-    gl_->GenBuffers(1, &reference_points_ssbo_);
-    gl_->BindBuffer(gl::kShaderStorageBuffer, reference_points_ssbo_);
-    gl_->BufferData(gl::kShaderStorageBuffer,
-                    reference_points_.size() * sizeof(float),
-                    reference_points_.data(), gl::kStaticDraw);
-
-    // ノットベクトルのSSBOの生成とデータ転送
-    auto u_knots_float = ConvertToFloatVector(entity_->UKnots());
-    gl_->GenBuffers(1, &knots_u_ssbo_);
-    gl_->BindBuffer(gl::kShaderStorageBuffer, knots_u_ssbo_);
-    gl_->BufferData(gl::kShaderStorageBuffer, u_knots_float.size() * sizeof(float),
-                    u_knots_float.data(), gl::kStaticDraw);
-
-    auto v_knots_float = ConvertToFloatVector(entity_->VKnots());
-    gl_->GenBuffers(1, &knots_v_ssbo_);
-    gl_->BindBuffer(gl::kShaderStorageBuffer, knots_v_ssbo_);
-    gl_->BufferData(gl::kShaderStorageBuffer, v_knots_float.size() * sizeof(float),
-                    v_knots_float.data(), gl::kStaticDraw);
-
-    // 制御点と重みの転送
-    // std430のvec4配列として転送するため (vec3配列も4byteアライメントが必要なため)、
-    // 4xNの行列に変換して転送する
+    // 制御点と重みを、1テクセルが (x, y, z, 重み) の配列にまとめる.
+    // RGBA32Fのバッファテクスチャとして転送するため、4xNの行列に変換する
     MatrixXf control_with_weights(4, entity_->ControlPoints().cols());
     control_with_weights.block(0, 0, 3, control_with_weights.cols()) =
             entity_->ControlPoints().cast<float>();
@@ -150,14 +150,27 @@ void RationalBSplineSurfaceGraphics::DoSynchronize() {
         }
     }
 
-    // SSBOを生成してデータを転送
-    gl_->GenBuffers(1, &control_with_weights_ssbo_);
-    gl_->BindBuffer(gl::kShaderStorageBuffer, control_with_weights_ssbo_);
-    gl_->BufferData(gl::kShaderStorageBuffer,
-                    control_with_weights.size() * sizeof(float),
-                    control_with_weights.data(), gl::kStaticDraw);
-
-    gl_->BindBuffer(gl::kShaderStorageBuffer, 0);
+    // 参照点、ノット、制御点と重みをバッファテクスチャとして転送する.
+    // テクセル数が上限を超えて転送できないものがある場合は、参照点の生成に
+    // 失敗した場合と同様に描画しない
+    const bool uploaded =
+            reference_points_texture_.Upload(
+                    ConvertMatrixToFloatVector(reference_points_),
+                    BufferTextureFormat::kRgba32F) &&
+            knots_u_texture_.Upload(
+                    ConvertToFloatVector(entity_->UKnots()),
+                    BufferTextureFormat::kR32F) &&
+            knots_v_texture_.Upload(
+                    ConvertToFloatVector(entity_->VKnots()),
+                    BufferTextureFormat::kR32F) &&
+            control_with_weights_texture_.Upload(
+                    ConvertMatrixToFloatVector(control_with_weights),
+                    BufferTextureFormat::kRgba32F);
+    if (!uploaded) {
+        ReleaseParameterTextures();
+        reference_points_.resize(NoChange, 0);
+        return;
+    }
 
     // テッセレーションシェーダーを使用するため、空のVAOを生成する
     gl_->GenVertexArrays(1, &vao_);
@@ -170,28 +183,19 @@ void RationalBSplineSurfaceGraphics::DoSynchronize() {
 void RationalBSplineSurfaceGraphics::Cleanup() {
     EntityGraphics::Cleanup();
 
-    // SSBOを解放
-    if (knots_u_ssbo_ != 0) {
-        gl_->DeleteBuffers(1, &knots_u_ssbo_);
-        knots_u_ssbo_ = 0;
-    }
-    if (knots_v_ssbo_ != 0) {
-        gl_->DeleteBuffers(1, &knots_v_ssbo_);
-        knots_v_ssbo_ = 0;
-    }
-    if (control_with_weights_ssbo_ != 0) {
-        gl_->DeleteBuffers(1, &control_with_weights_ssbo_);
-        control_with_weights_ssbo_ = 0;
-    }
+    ReleaseParameterTextures();
 
     if (reference_points_.cols() > 0) {
         reference_points_.resize(NoChange, 0);
     }
-    if (reference_points_ssbo_ != 0) {
-        gl_->DeleteBuffers(1, &reference_points_ssbo_);
-        reference_points_ssbo_ = 0;
-    }
 
     // 境界エッジのバッファを解放
     edge_buffer_.Cleanup();
+}
+
+void RationalBSplineSurfaceGraphics::ReleaseParameterTextures() {
+    knots_u_texture_.Cleanup();
+    knots_v_texture_.Cleanup();
+    control_with_weights_texture_.Cleanup();
+    reference_points_texture_.Cleanup();
 }

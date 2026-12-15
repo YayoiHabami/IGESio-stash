@@ -3,12 +3,16 @@
 // (u, v) parameters, including the computation of the curve point
 // (`computeNURBSCurvePoint`).
 //
-// THIS SECTION NEEDS THE FOLLOWING VARIABLES DEFINED:
+// THIS SECTION NEEDS THE FOLLOWING VARIABLES AND FUNCTIONS DEFINED:
 // - degreeT (int)
 // - numCtrlPointsT (int)
-// - knotsT (float arrays)
-// - controlPointsWithWeightsT[] (vec4 array: x,y,z = control point, w = weight)
+// - paramRangeT (vec2)
+// - getKnotT(int) -> float (i-th knot value)
+// - getControlPointT(int) -> vec4 (x,y,z = i-th control point, w = weight)
 // - MAX_DEGREE (const int)
+//
+// The data source of the knots and control points (buffer texture, etc.)
+// is left to the including shader; this section only calls the accessors.
 //
 // This section provides the following struct:
 // - BasisFunctionResult
@@ -18,6 +22,11 @@
 // - computeNURBSCurvePoint(float) -> vec3
 
 
+
+// Index into a flattened (MAX_DEGREE + 1) x (MAX_DEGREE + 1) table.
+// GLSL 4.10 does not support arrays of arrays, so 2D tables are stored
+// as 1D arrays and indexed through this macro.
+#define NURBS_TABLE_INDEX(i, j) ((i) * (MAX_DEGREE + 1) + (j))
 
 // Struct to hold the results of basis function calculation
 struct BasisFunctionResult {
@@ -36,7 +45,7 @@ BasisFunctionResult computeBasisFunctions(float t) {
 
     // Finds the knot span index
     t = clamp(t, paramRangeT.x, paramRangeT.y);
-    if (t >= knotsT[numCtrlPointsT]) {
+    if (t >= getKnotT(numCtrlPointsT)) {
         // Special cases at the boundaries
         result.knotSpan = numCtrlPointsT - 1;
     } else {
@@ -45,7 +54,7 @@ BasisFunctionResult computeBasisFunctions(float t) {
         int high = numCtrlPointsT;
         while (low < high) {
             int mid = low + (high - low) / 2;
-            if (t < knotsT[mid]) {
+            if (t < getKnotT(mid)) {
                 high = mid;
             } else {
                 low = mid + 1;
@@ -57,22 +66,24 @@ BasisFunctionResult computeBasisFunctions(float t) {
     // Compute basis functions
     float left[MAX_DEGREE + 1];
     float right[MAX_DEGREE + 1];
-    float ndu[MAX_DEGREE + 1][MAX_DEGREE + 1];
-    ndu[0][0] = 1.0;
+    // ndu[NURBS_TABLE_INDEX(i, j)] is the (i, j) element of the table
+    float ndu[(MAX_DEGREE + 1) * (MAX_DEGREE + 1)];
+    ndu[NURBS_TABLE_INDEX(0, 0)] = 1.0;
     for (int j = 1; j <= degreeT; ++j) {
-        left[j] = t - knotsT[result.knotSpan + 1 - j];
-        right[j] = knotsT[result.knotSpan + j] - t;
+        left[j] = t - getKnotT(result.knotSpan + 1 - j);
+        right[j] = getKnotT(result.knotSpan + j) - t;
         float saved = 0.0;
         for (int r = 0; r < j; ++r) {
-            ndu[j][r] = right[r + 1] + left[j - r];
-            float temp = ndu[r][j - 1] / ndu[j][r];
-            ndu[r][j] = saved + right[r + 1] * temp;
+            ndu[NURBS_TABLE_INDEX(j, r)] = right[r + 1] + left[j - r];
+            float temp = ndu[NURBS_TABLE_INDEX(r, j - 1)]
+                       / ndu[NURBS_TABLE_INDEX(j, r)];
+            ndu[NURBS_TABLE_INDEX(r, j)] = saved + right[r + 1] * temp;
             saved = left[j - r] * temp;
         }
-        ndu[j][j] = saved;
+        ndu[NURBS_TABLE_INDEX(j, j)] = saved;
     }
     for (int j = 0; j <= degreeT; ++j) {
-        result.N[j] = ndu[j][degreeT];
+        result.N[j] = ndu[NURBS_TABLE_INDEX(j, degreeT)];
     }
 
     return result;
@@ -98,14 +109,15 @@ vec3 computeNURBSCurvePoint(float t) {
         int cp_idx = basisResult.knotSpan - degreeT + i;
         if (cp_idx < 0 || cp_idx >= numCtrlPointsT) continue;
 
-        float temp = basisResult.N[i] * controlPointsWithWeightsT[cp_idx].w;
-        numerator += controlPointsWithWeightsT[cp_idx].xyz * temp;
+        vec4 controlPoint = getControlPointT(cp_idx);
+        float temp = basisResult.N[i] * controlPoint.w;
+        numerator += controlPoint.xyz * temp;
         denominator += temp;
     }
 
     // Avoid division by zero
     if (abs(denominator) < 1e-6) {
-        return controlPointsWithWeightsT[basisResult.knotSpan - degreeT].xyz;
+        return getControlPointT(basisResult.knotSpan - degreeT).xyz;
     }
 
     return numerator / denominator;

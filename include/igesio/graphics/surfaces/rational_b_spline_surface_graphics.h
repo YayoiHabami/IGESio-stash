@@ -14,6 +14,7 @@
 
 #include "igesio/numerics/core/matrix.h"
 #include "igesio/entities/surfaces/rational_b_spline_surface.h"
+#include "igesio/graphics/core/buffer_texture.h"
 #include "igesio/graphics/core/entity_graphics.h"
 #include "igesio/graphics/core/surface_edge_buffer.h"
 
@@ -24,15 +25,16 @@ namespace igesio::graphics {
 /// @brief RationalBSplineSurfaceエンティティの描画情報の管理クラス
 class RationalBSplineSurfaceGraphics
     : public EntityGraphics<entities::RationalBSplineSurface, true> {
-    /// @brief u方向のノットベクトルのSSBO
-    gl::Uint knots_u_ssbo_ = 0;
-    /// @brief v方向のノットベクトルのSSBO
-    gl::Uint knots_v_ssbo_ = 0;
-    /// @brief 制御点と重みのSSBO
-    /// @note vec4のx~zが制御点、wが重み
-    gl::Uint control_with_weights_ssbo_ = 0;
-    /// @brief 参照点のSSBO
-    gl::Uint reference_points_ssbo_ = 0;
+    /// @brief u方向のノットベクトルのバッファテクスチャ (R32F)
+    BufferTexture knots_u_texture_;
+    /// @brief v方向のノットベクトルのバッファテクスチャ (R32F)
+    BufferTexture knots_v_texture_;
+    /// @brief 制御点と重みのバッファテクスチャ (RGBA32F)
+    /// @note 各テクセルのxyzが制御点、wが重み
+    BufferTexture control_with_weights_texture_;
+    /// @brief 参照点のバッファテクスチャ (RGBA32F)
+    /// @note 各テクセルのxyzが参照点 (wは使用しない)
+    BufferTexture reference_points_texture_;
     /// @brief 境界エッジ (パラメータ矩形の4アイソ辺) の線分バッファ
     SurfaceEdgeBuffer edge_buffer_;
 
@@ -96,7 +98,7 @@ class RationalBSplineSurfaceGraphics
     void DoSynchronize() override;
 
     /// @brief OpenGLリソースを解放する
-    /// @note SSBO等のOpenGLリソースを解放する
+    /// @note バッファテクスチャ等のOpenGLリソースを解放する
     void Cleanup() override;
 
  protected:
@@ -105,11 +107,16 @@ class RationalBSplineSurfaceGraphics
     /// @param viewport ビューポートのサイズ (width, height)
     void DrawImpl(gl::Uint, const std::pair<float, float>&) const override;
 
+    /// @brief 面の描画に用いるバッファテクスチャをすべて解放する
+    /// @note ノットベクトル、制御点と重み、参照点が対象. 境界エッジのバッファは
+    ///       解放しない
+    void ReleaseParameterTextures();
+
     /// @brief 参照点
     /// @note テッセレーション数決定のために使用する、曲面上のいくつかの点
     ///       曲面のu,v方向の長さを計算し、その画面上での長さから
-    ///       テッセレーション数を決定する. std430のSSBOによるデータ転送を行うため、
-    ///       4行N列の行列として保持する (4行目はダミー).
+    ///       テッセレーション数を決定する. RGBA32Fのバッファテクスチャとして
+    ///       転送するため、4行N列の行列として保持する (4行目は使用しない).
     MatrixXf reference_points_;
 };
 

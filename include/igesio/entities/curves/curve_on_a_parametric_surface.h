@@ -183,6 +183,8 @@ class CurveOnAParametricSurface : public EntityBase, public virtual ICurve3D {
     /// @return 曲線の t ∈ [start, end] 間の長さ
     /// @throw std::invalid_argument start >= endの場合、
     ///        startまたはendがパラメータ範囲外の場合
+    /// @note tはB(t)のパラメータであり、長さはS(B(t))について計算する.
+    ///       C(t)は参照しないため、優先表現（PREF）によらず結果は変わらない
     double Length(const double, const double) const override;
 
     /// @brief 定義空間における曲線のバウンディングボックスを取得する

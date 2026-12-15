@@ -16,6 +16,8 @@
  *     HasBaseCurve(), IsBaseCurveOmitted(), SetCurves()
  *   [ベース曲線の再構築]
  *     ReconstructOmittedBaseCurve()
+ *   [長さ]
+ *     Length() (S(B(t))の長さであること、B(t)とC(t)の範囲が異なる場合、角点の分割)
  *
  * NOTE:
  *   - 曲面フィクスチャは双一次B-Spline S(u,v) = (2u, v, 0) (定義域[0,1]²)
@@ -24,7 +26,7 @@
  * TODO:
  *   - MakeIsoparametricCurveの非有界定義域での例外は、パラメータ定義域が
  *     有界でないISurface実装が現存しないためテスト不可
- *   - ICurve評価系 (Length, GetCornerParams等) の網羅は
+ *   - Length以外のICurve評価系 (GetCornerParams等) の網羅は
  *     test_i_curve.cpp (curves_for_testing.h) の責務
  */
 #include <gtest/gtest.h>
@@ -40,13 +42,16 @@
 #include "igesio/common/errors.h"
 #include "igesio/common/iges_parameter_vector.h"
 #include "igesio/numerics/core/tolerance.h"
+#include "igesio/entities/curves/circular_arc.h"
 #include "igesio/entities/curves/curve_on_a_parametric_surface.h"
 #include "igesio/entities/curves/line.h"
+#include "igesio/entities/curves/linear_path.h"
 #include "igesio/entities/surfaces/rational_b_spline_surface.h"
 
 namespace {
 
 namespace i_ent = igesio::entities;
+using igesio::Vector2d;
 using igesio::Vector3d;
 using i_ent::CurveOnSurface;
 using i_ent::CurveCreationType;
@@ -57,6 +62,10 @@ constexpr double kTol = 1e-9;
 /// @brief 自動生成C・逆射影Bの近似誤差用の許容誤差
 /// @note C生成側の近似許容 (1e-3) に余裕を持たせた値
 constexpr double kApproxTol = 1e-2;
+/// @brief 長さの比較の許容誤差 (数値積分の既定の絶対許容誤差)
+constexpr double kLengthTol = 1e-4;
+/// @brief パラメータ範囲の境界から外側にずらす量
+constexpr double kRangeEps = 1e-6;
 
 
 
@@ -147,6 +156,39 @@ OmittedBParts MakeCosWithOmittedB(const bool resolve) {
         EXPECT_TRUE(parts.cos->SetUnresolvedReference(parts.curve));
     }
     return parts;
+}
+
+/// @brief 双一次B-Splineサーフェス S(u,v) = (2u, 2v, 0) を構築する
+/// @note パラメータ空間の長さが一様に2倍になるため、S(B(t))上の円弧長を
+///       解析的に計算できる
+std::shared_ptr<i_ent::RationalBSplineSurface> MakeUniformScaleSurface() {
+    return i_ent::MakeBezierSurface(
+        {{Vector3d(0.0, 0.0, 0.0), Vector3d(0.0, 2.0, 0.0)},
+         {Vector3d(2.0, 0.0, 0.0), Vector3d(2.0, 2.0, 0.0)}});
+}
+
+/// @brief 放物柱面 S(u,v) = (u, v, u²) を構築する
+/// @note (u, 0.5) に沿う曲線の長さが解析的に計算できるため、S(u,v)が
+///       パラメータに対して非線形な場合の検証に用いる
+std::shared_ptr<i_ent::RationalBSplineSurface> MakeParabolicSurface() {
+    return i_ent::MakeBezierSurface(
+        {{Vector3d(0.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0)},
+         {Vector3d(0.5, 0.0, 0.0), Vector3d(0.5, 1.0, 0.0)},
+         {Vector3d(1.0, 0.0, 1.0), Vector3d(1.0, 1.0, 1.0)}});
+}
+
+/// @brief 角点を持つB(t)と、範囲の異なるC(t)からなるType 142を作成する
+/// @note S(u,v) = (2u, v, 0)、B: (0,0)→(1,0)→(1,1)→(0,1) の折れ線
+///       (パラメータ範囲0〜3、角点t=1,2). 各区間の速さは2、1、2で、S(B(t))の全長は5.
+///       C(t)はS(B(t))と異なる長さ1の線分 (パラメータ範囲0〜1) とし、
+///       LengthがC(t)を参照しないことを検証できるようにする
+std::shared_ptr<CurveOnSurface> MakeCosWithCorneredBase() {
+    const auto base = i_ent::MakeLinearPath(std::vector<Vector2d>{
+        {0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {0.0, 1.0}});
+    const auto curve = std::make_shared<i_ent::Line>(
+        Vector3d(0.0, 0.0, 0.0), Vector3d(0.0, 1.0, 0.0));
+    return i_ent::MakeCurveOnAParametricSurface(
+            MakeBilinearSurface(), base, curve);
 }
 
 }  // namespace
@@ -597,4 +639,119 @@ TEST(CurveOnSurfaceReconstructTest,
     EXPECT_EQ(parts.cos->ReconstructOmittedBaseCurve(), nullptr);
     EXPECT_FALSE(parts.cos->HasBaseCurve());
     EXPECT_TRUE(parts.cos->IsBaseCurveOmitted());
+}
+
+
+
+/**
+ * Length のテスト (t はB(t)のパラメータであり、C(t)の範囲とは一致しない)
+ */
+
+// C(t)の範囲がB(t)より広い場合も、B(t)の範囲全体の長さを取得できる
+TEST(CurveOnSurfaceLengthTest, Length_CRangeWiderThanBRange) {
+    // B(t)の範囲は0〜1、C(t) (折れ線) の範囲は0〜√1.53
+    const auto curve = i_ent::MakeLinearPath(std::vector<Vector3d>{
+        Vector3d(0.4, 0.2, 0.0), Vector3d(1.6, 0.5, 0.0)});
+    const auto entity = i_ent::MakeCurveOnAParametricSurface(
+            MakeBilinearSurface(), MakeParamLine(0.2, 0.2, 0.8, 0.5), curve);
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(), std::sqrt(1.53), kLengthTol);
+}
+
+// B(t)の範囲がC(t)より広い場合も例外とならず、S(B(t))の長さを取得できる
+TEST(CurveOnSurfaceLengthTest, Length_BRangeWiderThanCRange) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(), 5.0, kLengthTol);
+}
+
+// S(u,v)が非線形な場合: y = x² の 0≦x≦1 の弧長
+TEST(CurveOnSurfaceLengthTest, Length_NonlinearSurface) {
+    const auto [entity, curve] = i_ent::MakeCurveOnAParametricSurface(
+            MakeParabolicSurface(), MakeParamLine(0.0, 0.5, 1.0, 0.5));
+    const i_ent::ICurve& target = *entity;
+
+    const double expected = (2.0 * std::sqrt(5.0) + std::asinh(2.0)) / 4.0;
+    EXPECT_NEAR(target.Length(), expected, kLengthTol);
+}
+
+// 閉曲線: パラメータ空間の半径0.25の円は、S(u,v) = (2u, 2v, 0) 上で半径0.5の円となる
+TEST(CurveOnSurfaceLengthTest, Length_ClosedCircle) {
+    const auto [entity, curve] = i_ent::MakeCurveOnAParametricSurface(
+            MakeUniformScaleSurface(),
+            i_ent::MakeCircle(Vector2d(0.5, 0.5), 0.25));
+    const i_ent::ICurve& target = *entity;
+    const auto [t_start, t_end] = target.GetParameterRange();
+
+    EXPECT_NEAR(target.Length(), igesio::kPi, kLengthTol);
+    EXPECT_NEAR(target.Length(t_start, t_start + (t_end - t_start) / 4.0),
+                igesio::kPi / 4.0, kLengthTol);
+}
+
+// 角点をまたぐ部分範囲: 1 (t=0.5〜1) + 1 (t=1〜2) + 1 (t=2〜2.5)
+TEST(CurveOnSurfaceLengthTest, Length_PartialRangeAcrossCorners) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(0.5, 2.5), 3.0, kLengthTol);
+}
+
+// 範囲の両端が角点に一致する場合
+TEST(CurveOnSurfaceLengthTest, Length_RangeEndsOnCorners) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(1.0, 2.0), 1.0, kLengthTol);
+}
+
+// 範囲を分割した長さの和は全長に一致する
+TEST(CurveOnSurfaceLengthTest, Length_SplitRangesSumToWhole) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(0.0, 1.5) + target.Length(1.5, 3.0),
+                target.Length(), kLengthTol);
+}
+
+// 範囲の端が角点と許容誤差以内で異なる場合も、極小区間で例外とならない
+TEST(CurveOnSurfaceLengthTest, Length_RangeEndWithinToleranceOfCorner) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_NEAR(target.Length(1.0 - 1e-15, 2.0), 1.0, kLengthTol);
+    EXPECT_NEAR(target.Length(1.0, 2.0 + 1e-15), 1.0, kLengthTol);
+}
+
+// start >= end の場合は例外
+TEST(CurveOnSurfaceLengthTest,
+     Length_ThrowsInvalidArgumentWhenStartNotLessThanEnd) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+
+    EXPECT_THROW(target.Length(1.5, 1.5), std::invalid_argument);
+    EXPECT_THROW(target.Length(2.5, 0.5), std::invalid_argument);
+}
+
+// B(t)の範囲外は例外 (範囲の端ちょうどは有効)
+TEST(CurveOnSurfaceLengthTest, Length_ThrowsInvalidArgumentWhenOutsideRange) {
+    const auto entity = MakeCosWithCorneredBase();
+    const i_ent::ICurve& target = *entity;
+    const auto [t_start, t_end] = target.GetParameterRange();
+
+    EXPECT_THROW(target.Length(t_start - kRangeEps, t_end),
+                 std::invalid_argument);
+    EXPECT_THROW(target.Length(t_start, t_end + kRangeEps),
+                 std::invalid_argument);
+    EXPECT_NO_THROW(target.Length(t_start, t_end));
+}
+
+// B(t)が省略されて未構築の場合は、パラメータ範囲が空となるため例外
+TEST(CurveOnSurfaceLengthTest,
+     Length_ThrowsInvalidArgumentWhenBaseCurveOmitted) {
+    const auto parts = MakeCosWithOmittedB(/*resolve=*/true);
+    const i_ent::ICurve& target = *parts.cos;
+
+    EXPECT_THROW(target.Length(), std::invalid_argument);
 }

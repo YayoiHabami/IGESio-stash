@@ -47,6 +47,25 @@ class MockOpenGL : public IOpenGL {
     int buffer_data_calls = 0;
     /// @brief DeleteTexturesの呼び出し回数 (テクスチャの解放の観測用)
     int delete_textures_calls = 0;
+    /// @brief ContextVersionが返すバージョン (既定は最低バージョン)
+    GLVersion context_version = kMinGLVersion;
+    /// @brief MaxTextureBufferSizeが返すテクセル数の上限
+    /// @note 既定値は、一般的なデスクトップGPUが報告する値 (2^27)
+    gl::Int max_texture_buffer_size = 1 << 27;
+    /// @brief GL43が返すインターフェース (既定はnullptr: OpenGL 4.3未満の扱い)
+    IOpenGL43* gl43 = nullptr;
+
+
+
+    /**
+     * コンテキストの能力 (公開メンバの値をそのまま返す)
+     */
+
+    GLVersion ContextVersion() const override { return context_version; }
+    gl::Int MaxTextureBufferSize() const override {
+        return max_texture_buffer_size;
+    }
+    IOpenGL43* GL43() override { return gl43; }
 
 
 
@@ -156,6 +175,7 @@ class MockOpenGL : public IOpenGL {
     }
     void DeleteBuffers(gl::Sizei, const gl::Uint*) override {}
     void GenBuffers(gl::Sizei n, gl::Uint* buffers) override { FillIds(n, buffers); }
+    void GetBufferSubData(gl::Enum, gl::Intptr, gl::Sizeiptr, void*) override {}
 
 
 
@@ -173,6 +193,7 @@ class MockOpenGL : public IOpenGL {
     void TexImage2D(gl::Enum, gl::Int, gl::Int, gl::Sizei, gl::Sizei, gl::Int,
                     gl::Enum, gl::Enum, const void*) override {}
     void TexParameteri(gl::Enum, gl::Enum, gl::Int) override {}
+    void TexBuffer(gl::Enum, gl::Enum, gl::Uint) override {}
 
 
 

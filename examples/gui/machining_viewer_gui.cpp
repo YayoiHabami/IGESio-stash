@@ -35,6 +35,8 @@
 #include <igesio/graphics/core/material_property.h>
 #include <igesio/extensions/inspection/instanced_entity_graphics.h>
 
+#include "./gl_context.h"
+
 namespace igesio::graphics {
 
 namespace {
@@ -187,14 +189,11 @@ MachiningViewerGUI::MachiningViewerGUI(
     if (!glfwInit()) {
         throw std::runtime_error("Failed to initialize GLFW");
     }
-    // graphicsモジュールはテッセレーション (GL 4.0) とSSBO (GL 4.3) を使用する
-    // ため、4.3 coreプロファイルのコンテキストを要求する. ウィンドウ自体には
-    // ImGuiしか描画しないので、MSAAは各ビューのFBO側で行う
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    window_ = glfwCreateWindow(width, height, "Machining Viewer", nullptr, nullptr);
+    // graphicsモジュールはOpenGL 4.1 core以上で動作する. OpenGL 4.3以降の
+    // 機能を使う拡張も有効にできるよう、利用可能な最新のコンテキストを要求する.
+    // ウィンドウ自体にはImGuiしか描画しないので、MSAAは各ビューのFBO側で行う
+    window_ = CreateWindowWithLatestGLContext(
+            width, height, "Machining Viewer");
     if (!window_) {
         glfwTerminate();
         throw std::runtime_error("Failed to create GLFW window");
@@ -228,7 +227,7 @@ MachiningViewerGUI::MachiningViewerGUI(
     ImGui::CreateContext();
     ImGui::StyleColorsDark();
     ImGui_ImplGlfw_InitForOpenGL(window_, true);
-    ImGui_ImplOpenGL3_Init("#version 430 core");
+    ImGui_ImplOpenGL3_Init(kImGuiGlslVersion);
 }
 
 MachiningViewerGUI::~MachiningViewerGUI() {

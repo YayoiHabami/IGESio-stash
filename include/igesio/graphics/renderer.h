@@ -294,7 +294,20 @@ class EntityRenderer {
     /// @note シェーダープログラムのコンパイルとリンクなどを行う
     /// @throw igesio::ImplementationError シェーダーの初期化に失敗した場合、
     ///        またはGLバックエンドが未設定の場合
+    /// @note コンテキストのバージョンが`ShaderInfo::min_gl_version`に満たない
+    ///       シェーダーはコンパイルせず、例外にもしない
     void Initialize();
+
+    /// @brief 指定のシェーダーがこのレンダラのコンテキストで使用できるか
+    /// @param id シェーダーの識別子
+    /// @return コンテキストのバージョンがシェーダーの要求
+    ///         (`ShaderInfo::min_gl_version`) 以上の場合はtrue.
+    ///         GLバックエンドが未設定の場合、idが未登録の場合、または
+    ///         シェーダーコードを持たない場合はfalse
+    /// @note falseのシェーダーを使う描画は行われない. OpenGL 4.3以降を要求する
+    ///       拡張機能が、この環境で表示できるかの確認に用いる.
+    ///       OpenGLの関数は呼ばない
+    bool IsShaderAvailable(ShaderId id) const;
 
     /// @brief OpenGLリソースを解放する
     /// @note 子要素も含めた、全てのOpenGLリソースを解放する
@@ -385,6 +398,9 @@ class EntityRenderer {
     ///       表示モードによる取捨は元のShaderIdのカテゴリで判定する.
     ///       差し替え先がInitialize後に登録されたものでも、Draw冒頭の遅延
     ///       コンパイルで使えるようになる. GLコンテキスト前提を持たない
+    /// @note 差し替え先がこのレンダラのコンテキストで使用できない場合
+    ///       (`IsShaderAvailable`がfalse) は、差し替えずに元のシェーダーで
+    ///       描画する
     void SetShaderOverride(ShaderId base, ShaderOverride shader_override);
     /// @brief シェーダーの差し替えを解除する
     /// @param base 差し替えた元のShaderId

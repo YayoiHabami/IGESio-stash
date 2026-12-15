@@ -3,22 +3,43 @@
 // (u, v) parameters, including the computation of the surface point
 // and normal vector (`computeNURBSSurfaceProperties`).
 //
-// THIS SECTION NEEDS THE FOLLOWING VARIABLES DEFINED:
+// THIS SECTION NEEDS THE FOLLOWING VARIABLES AND FUNCTIONS DEFINED:
 // - degreeU, degreeV (int)
 // - numCtrlPointsU, numCtrlPointsV (int)
-// - knotsU[], knotsV[] (float arrays)
-// - controlPointsWithWeights[] (vec4 array: x,y,z = control point, w = weight)
+// - paramRangeU, paramRangeV (vec2)
+// - getKnotU(int), getKnotV(int) -> float (i-th knot value)
+// - getControlPoint(int) -> vec4 (x,y,z = i-th control point, w = weight)
 // - MAX_DEGREE (const int)
+//
+// The data source of the knots and control points (buffer texture, etc.)
+// is left to the including shader; this section only calls the accessors.
 //
 // This section provides the following struct:
 // - BasisFunctionResultD
 //
 // This section provides the following functions:
+// - getKnot(bool, int) -> float
 // - findKnotSpan(float, bool, vec2) -> int
 // - computeBasisFunctionsD(float, bool, vec2) -> BasisFunctionResultD
 // - computeNURBSSurfaceProperties(float, float, out vec3, out vec3)
 
 
+
+// Index into a flattened (MAX_DEGREE + 1) x (MAX_DEGREE + 1) table.
+// GLSL 4.10 does not support arrays of arrays, so 2D tables are stored
+// as 1D arrays and indexed through this macro.
+#define NURBS_TABLE_INDEX(i, j) ((i) * (MAX_DEGREE + 1) + (j))
+
+// Gets the i-th knot value in the U or V direction.
+//
+// Parameters:
+// - isU: true if in U direction, false if in V direction
+// - i: Index of the knot
+// Returns:
+// - knot value
+float getKnot(bool isU, int i) {
+    return isU ? getKnotU(i) : getKnotV(i);
+}
 
 // Struct to hold the results of basis function calculation
 struct BasisFunctionResultD {
@@ -43,7 +64,7 @@ int findKnotSpan(float t, bool isU, vec2 paramRange) {
     int p = isU ? degreeU : degreeV;
 
     // Special cases at the boundaries
-    if (t >= (isU ? knotsU[n + 1] : knotsV[n + 1])) {
+    if (t >= getKnot(isU, n + 1)) {
         return n;
     }
 
@@ -52,7 +73,7 @@ int findKnotSpan(float t, bool isU, vec2 paramRange) {
     int high = n + 1;
     while (low < high) {
         int mid = low + (high - low) / 2;
-        if (t < (isU ? knotsU[mid] : knotsV[mid])) {
+        if (t < getKnot(isU, mid)) {
             high = mid;
         } else {
             low = mid + 1;
@@ -78,28 +99,29 @@ BasisFunctionResultD computeBasisFunctionsD(float t, bool isU, vec2 paramRange) 
 
     float left[MAX_DEGREE + 1];
     float right[MAX_DEGREE + 1];
-    // ndu[i][j] means i-th basis function value at j-th degree
-    float ndu[MAX_DEGREE + 1][MAX_DEGREE + 1];
+    // ndu[NURBS_TABLE_INDEX(i, j)] means i-th basis function value at j-th degree
+    float ndu[(MAX_DEGREE + 1) * (MAX_DEGREE + 1)];
 
-    ndu[0][0] = 1.0;
+    ndu[NURBS_TABLE_INDEX(0, 0)] = 1.0;
     for (int j = 1; j <= degree_; j++) {
-        left[j] = t - (isU ? knotsU[span + 1 - j] : knotsV[span + 1 - j]);
-        right[j] = (isU ? knotsU[span + j] : knotsV[span + j]) - t;
+        left[j] = t - getKnot(isU, span + 1 - j);
+        right[j] = getKnot(isU, span + j) - t;
         float saved = 0.0;
         for (int r = 0; r < j; r++) {
-            ndu[j][r] = right[r + 1] + left[j - r];
+            ndu[NURBS_TABLE_INDEX(j, r)] = right[r + 1] + left[j - r];
             float temp = 0.0;
-            if (ndu[j][r] != 0.0) {
-                temp = ndu[r][j - 1] / ndu[j][r];
+            if (ndu[NURBS_TABLE_INDEX(j, r)] != 0.0) {
+                temp = ndu[NURBS_TABLE_INDEX(r, j - 1)]
+                     / ndu[NURBS_TABLE_INDEX(j, r)];
             }
-            ndu[r][j] = saved + right[r + 1] * temp;
+            ndu[NURBS_TABLE_INDEX(r, j)] = saved + right[r + 1] * temp;
             saved = left[j - r] * temp;
         }
-        ndu[j][j] = saved;
+        ndu[NURBS_TABLE_INDEX(j, j)] = saved;
     }
 
     for (int i = 0; i <= degree_; i++) {
-        result.N[i] = ndu[i][degree_];
+        result.N[i] = ndu[NURBS_TABLE_INDEX(i, degree_)];
     }
 
     // Compute 1st derivatives
@@ -107,22 +129,22 @@ BasisFunctionResultD computeBasisFunctionsD(float t, bool isU, vec2 paramRange) 
         // First term of the derivative
         float term1 = 0.0;
         // denominator: (knots[span-i+degree_] - knots[span-i])
-        float den1 = (isU ? knotsU[span + i] : knotsV[span + i])
-                   - (isU ? knotsU[span - degree_ + i] : knotsV[span - degree_ + i]);
+        float den1 = getKnot(isU, span + i)
+                   - getKnot(isU, span - degree_ + i);
         if (den1 != 0.0) {
             if (i >= 1) {
-                term1 = ndu[i - 1][degree_ - 1] / den1;
+                term1 = ndu[NURBS_TABLE_INDEX(i - 1, degree_ - 1)] / den1;
             }
         }
 
         // Second term of the derivative
         float term2 = 0.0;
         // denominator: (knots[span-i+degree_+1] - knots[span-i+1])
-        float den2 = (isU ? knotsU[span + i + 1] : knotsV[span + i + 1])
-                   - (isU ? knotsU[span - degree_ + i + 1] : knotsV[span - degree_ + i + 1]);
+        float den2 = getKnot(isU, span + i + 1)
+                   - getKnot(isU, span - degree_ + i + 1);
         if (den2 != 0.0) {
             if (i <= degree_ - 1) {
-                term2 = ndu[i][degree_ - 1] / den2;
+                term2 = ndu[NURBS_TABLE_INDEX(i, degree_ - 1)] / den2;
             }
         }
 
@@ -160,8 +182,9 @@ void computeNURBSSurfaceProperties(float u, float v, out vec3 point, out vec3 no
             int ctrlIdxV = basisV.knotSpan - degreeV + j;
             int ctrlIdx = ctrlIdxU * numCtrlPointsV + ctrlIdxV;
 
-            vec3 P = controlPointsWithWeights[ctrlIdx].xyz;
-            float weight = controlPointsWithWeights[ctrlIdx].w;
+            vec4 controlPoint = getControlPoint(ctrlIdx);
+            vec3 P = controlPoint.xyz;
+            float weight = controlPoint.w;
 
             // Get basis function values and their derivatives.
             float N_u  = basisU.N[i];

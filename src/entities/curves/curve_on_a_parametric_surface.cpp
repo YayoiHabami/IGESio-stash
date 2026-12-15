@@ -7,6 +7,7 @@
  */
 #include "igesio/entities/curves/curve_on_a_parametric_surface.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "igesio/common/errors.h"
+#include "igesio/numerics/core/tolerance.h"
 #include "igesio/entities/curves/line.h"
 #include "igesio/entities/curves/linear_path.h"
 #include "igesio/entities/curves/nurbs_algorithms.h"
@@ -205,6 +207,27 @@ igesio::IGESParameterVector BuildCosParameters(
             base_curve->GetID(),
             curve->GetID(),
             static_cast<int>(i_ent::PreferredRepresentation::kUnspecified)};
+}
+
+/// @brief 積分区間start〜endを角点で分割した区間の境界を計算する
+/// @param corners 曲線の角点のパラメータ値（順序不問）
+/// @param start 積分区間の開始値
+/// @param end 積分区間の終了値
+/// @return startから始まりendで終わる昇順の区間境界. startとendに許容誤差以内で
+///         一致する角点は、極小区間を作らないよう除外する
+std::vector<double> SplitRangeAtCorners(std::vector<double> corners,
+                                        const double start, const double end) {
+    std::sort(corners.begin(), corners.end());
+
+    std::vector<double> breaks{start};
+    for (const double corner : corners) {
+        if (i_num::IsApproxLessThan(breaks.back(), corner) &&
+            i_num::IsApproxLessThan(corner, end)) {
+            breaks.push_back(corner);
+        }
+    }
+    breaks.push_back(end);
+    return breaks;
 }
 
 }  // namespace
@@ -527,11 +550,16 @@ CurveOnSurface::TryGetDefinedDerivatives(const double t,
 }
 
 double CurveOnSurface::Length(const double start, const double end) const {
-    auto curve_ptr = curve_.TryGetEntity<ICurve>();
-    if (!curve_ptr) {
-        return ICurve::Length(start, end);
+    // tはB(t)のパラメータであり、C(t)の範囲とは対応しないためS(B(t))を積分する.
+    // 接線が不連続な角点をまたぐと収束が遅く誤差も増えるため、角点で区間を分ける.
+    // 範囲の検証は区間ごとのICurve::Lengthで行う
+    const auto breaks = SplitRangeAtCorners(GetCornerParams(), start, end);
+
+    double length = 0.0;
+    for (size_t i = 0; i + 1 < breaks.size(); ++i) {
+        length += ICurve::Length(breaks[i], breaks[i + 1]);
     }
-    return curve_ptr.value()->Length(start, end);
+    return length;
 }
 
 i_num::BoundingBox CurveOnSurface::GetDefinedBoundingBox() const {

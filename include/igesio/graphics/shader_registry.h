@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "igesio/graphics/core/gl_types.h"
 #include "igesio/graphics/core/shader_code.h"
 #include "igesio/graphics/core/shader_id.h"
 
@@ -48,6 +49,14 @@ struct ShaderInfo {
     bool uses_lighting = false;
     /// @brief 表示モードによる取捨のカテゴリ
     ShaderDrawCategory category = ShaderDrawCategory::kAlways;
+    /// @brief このシェーダーが要求する最低のOpenGLバージョン
+    /// @note コンテキストのバージョンがこれに満たないレンダラでは、この
+    ///       シェーダーはコンパイルされず、これを使う描画は行われない
+    ///       (例外にはならない). OpenGL 4.2以降の機能 (GLSL 4.20以降の構文を
+    ///       含む) を使うシェーダーは、対応するバージョンを指定すること.
+    ///       そのレンダラで使えるかは`EntityRenderer::IsShaderAvailable`で
+    ///       確認できる
+    GLVersion min_gl_version = kMinGLVersion;
 };
 
 /// @brief シェーダー定義のレジストリ
