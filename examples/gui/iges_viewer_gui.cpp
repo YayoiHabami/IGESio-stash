@@ -210,6 +210,13 @@ IgesViewerGUI::IgesViewerGUI(
 
     SetupCallbacks();
 
+    // HiDPI環境 (macOSのRetina等) では、フレームバッファの画素数がウィンドウの
+    // 大きさと異なる. 起動時にはサイズ変更のコールバックが呼ばれないため、
+    // 描画対象のサイズをフレームバッファの画素数に合わせる
+    int fb_width = 0, fb_height = 0;
+    glfwGetFramebufferSize(window_, &fb_width, &fb_height);
+    renderer_.SetDisplaySize(fb_width, fb_height);
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::StyleColorsDark();

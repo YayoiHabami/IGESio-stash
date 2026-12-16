@@ -136,9 +136,6 @@ jobs:
   # job that enables the graphics module and the extensions.
   graphics:
     runs-on: ${{ matrix.os }}
-    # The macOS leg does not block the workflow until it is known which OpenGL
-    # context the runner provides.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -208,14 +205,16 @@ jobs:
         xvfb-run -a -s "-screen 0 1280x1024x24" \
           ctest -R test_graphics_gl --verbose
 
-    # The Windows runner has no OpenGL 4.1 driver, and the macOS runner may
-    # only have a software renderer. The tests are skipped when no context can
-    # be created; the log shows the context that was actually used.
+    # The Windows runner has no OpenGL 4.1 driver, so the tests are skipped
+    # there when no context can be created. The macOS runner provides an
+    # OpenGL 4.1 context through CGL, so failing to create one is an error on
+    # macOS. The log shows the context that was actually used.
     - name: Test with an OpenGL context (Windows, macOS)
       if: runner.os != 'Linux'
       shell: bash
       working-directory: build
       env:
+        IGESIO_REQUIRE_GL_CONTEXT: ${{ runner.os == 'macOS' && '1' || '0' }}
         IGESIO_GL_TEST_OUTPUT_DIR: ${{ runner.temp }}/gl_test_output
       run: |
         mkdir -p "$IGESIO_GL_TEST_OUTPUT_DIR"

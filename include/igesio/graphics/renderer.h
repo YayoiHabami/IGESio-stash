@@ -263,8 +263,10 @@ class EntityRenderer {
  public:
     /// @brief コンストラクタ
     /// @param gl OpenGLラッパー (nullptr可; 後で`SetGLBackend`で設定できる)
-    /// @param width ウィンドウの幅の初期値 [px]
-    /// @param height ウィンドウの高さの初期値 [px]
+    /// @param width 描画対象のフレームバッファの幅の初期値 [px]
+    /// @param height 描画対象のフレームバッファの高さの初期値 [px]
+    /// @note 幅と高さは、ウィンドウの大きさではなくフレームバッファの画素数で
+    ///       指定する. HiDPI環境 (macOSのRetina等) では、両者は異なる.
     /// @note オブジェクトを作成した時点では描画可能な状態ではない.
     ///       描画を行う前にGLバックエンドを設定し、Initialize()を呼び出す必要がある.
     /// @note glにnullptrを渡すと、GLコンテキストが無い段階でも値メンバとして構築できる.
@@ -432,8 +434,10 @@ class EntityRenderer {
     std::pair<int, int> GetDisplaySize() const;
 
     /// @brief 描画対象のサイズを設定する
-    /// @param width 幅 [px]
-    /// @param height 高さ [px]
+    /// @param width 描画対象のフレームバッファの幅 [px]
+    /// @param height 描画対象のフレームバッファの高さ [px]
+    /// @note 幅と高さは、ウィンドウの大きさではなくフレームバッファの画素数で
+    ///       指定する. HiDPI環境 (macOSのRetina等) では、両者は異なる.
     /// @note この関数でリサイズしても再描画はされないため、
     ///       明示的に`Draw()`を呼び出す必要がある
     void SetDisplaySize(const int, const int);

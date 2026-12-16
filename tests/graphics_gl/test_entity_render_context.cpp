@@ -9,6 +9,11 @@
  *         パラメトリックスプライン曲線 (112)、複合曲線 (102)
  *       - 曲面: 線織面 (118)、回転面 (120)、平行曲面 (122)、トリム面 (144)
  *       - 点 (116)
+ *       - 面エッジ: 上記の曲面と、トリム面の元になるNURBS曲面 (128) の境界
+ * @note 面エッジは、表示モードをkWireFrameにして描画し、曲面のパラメータ矩形の
+ *       4辺 (トリム面では境界曲線) をCPUで評価した参照形状と比較する.
+ *       参照形状は、描画に用いるエッジの抽出 (surface_boundary_edges.h) とは
+ *       独立に、曲面を直接評価して作成する.
  * @note 円弧や楕円は専用のシェーダーで形状を計算するため、シェーダーの誤りは
  *       形状のずれとして現れる. NURBS (126/128) は
  *       test_nurbs_render_context.cppで検証する.
@@ -24,7 +29,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -86,6 +93,9 @@ constexpr int kPointTolerancePx = 6;
 
 /// @brief 視点を合わせる範囲を求める際の、パラメータ範囲の各方向の分割数
 constexpr int kViewSamples = 32;
+
+/// @brief 面エッジの参照形状を作成する際の、境界1本あたりの分割数
+constexpr int kEdgeSamples = 256;
 
 /// @brief 4の倍数でない画像の幅 [px]
 /// @note 画素を読み出す際の行のそろえが4バイトのままでは、行末に余白が入る幅
@@ -236,6 +246,13 @@ std::shared_ptr<i_ent::RationalBSplineSurface> MakeTrimBaseSurface() {
     return i_ent::MakeBezierSurface(grid);
 }
 
+/// @brief トリム面の元になるNURBS曲面を、曲面のインタフェースとして作成する
+/// @return `MakeTrimBaseSurface`と同じ曲面
+/// @note `SurfaceCase`の作成関数の型に合わせるために用いる
+std::shared_ptr<i_ent::ISurface> MakeTrimBase() {
+    return MakeTrimBaseSurface();
+}
+
 /// @brief 単位正方形の点を、トリム面の領域 (パラメータ空間の円板) に対応付ける
 /// @param s 半径方向の位置 (0.0〜1.0)
 /// @param t 周方向の位置 (0.0〜1.0)
@@ -332,6 +349,65 @@ void FitViewToSurface(i_graph::EntityRenderer& renderer,
     FitViewToPoints(renderer, points);
 }
 
+/// @brief 経路上の位置 (0.0〜1.0) を、曲面のパラメータ (u, v) に対応付ける関数
+using SurfacePath = std::function<Vector2d(double)>;
+
+/// @brief 曲面上の経路をCPUで評価し、画面に射影してマスクに描く
+/// @param[out] mask 描く対象のマスク
+/// @param surface 曲面
+/// @param camera 射影に用いるカメラ
+/// @param path 経路上の位置から、曲面のパラメータへの対応
+/// @note 評価または射影できない点の前後の区間は描かない
+void DrawSurfacePath(i_test::Mask& mask, const i_ent::ISurface& surface,
+                     const i_graph::Camera& camera, const SurfacePath& path) {
+    std::optional<Vector2d> previous;
+    for (int i = 0; i <= kEdgeSamples; ++i) {
+        const Vector2d uv = path(static_cast<double>(i) / kEdgeSamples);
+        std::optional<Vector2d> current;
+        if (const auto point = surface.TryGetPointAt(uv.x(), uv.y())) {
+            const auto screen = i_graph::WorldToScreen(
+                    camera, mask.width, mask.height, *point);
+            if (screen.has_value()) {
+                current = Vector2d(screen->x(), screen->y());
+            }
+        }
+
+        if (previous.has_value() && current.has_value()) {
+            i_test::DrawSegment(mask, *previous, *current);
+        }
+        previous = current;
+    }
+}
+
+/// @brief 曲面のパラメータ矩形の4辺をCPUで評価し、画面上の参照形状を作成する
+/// @param surface 曲面
+/// @param camera 射影に用いるカメラ
+/// @param width 画像の幅 [px]
+/// @param height 画像の高さ [px]
+/// @return 4辺のアイソ曲線が通過する画素を前景とするマスク (幅は1画素)
+i_test::Mask MakeParameterBoundaryReferenceMask(
+        const i_ent::ISurface& surface, const i_graph::Camera& camera,
+        const int width, const int height) {
+    const auto range = surface.GetParameterRange();
+    const double u_start = range[0], u_end = range[1];
+    const double v_start = range[2], v_end = range[3];
+    auto mask = i_test::Mask::Zeros(width, height);
+
+    // vが一定の2辺は、uの向きに評価する
+    for (const double v : {v_start, v_end}) {
+        DrawSurfacePath(mask, surface, camera, [=](const double s) {
+            return Vector2d(u_start + (u_end - u_start) * s, v);
+        });
+    }
+    // uが一定の2辺は、vの向きに評価する
+    for (const double u : {u_start, u_end}) {
+        DrawSurfacePath(mask, surface, camera, [=](const double s) {
+            return Vector2d(u, v_start + (v_end - v_start) * s);
+        });
+    }
+    return mask;
+}
+
 /// @brief 描画結果と参照形状を比較し、不一致がある場合は調査用に画像を保存する
 /// @param image 描画結果の画像
 /// @param reference 参照形状のマスク
@@ -382,6 +458,9 @@ class SurfaceEntityRenderTest
     /// @brief パラメータの種類のコンテキストを作成する
     void SetUp() override { Acquire(std::get<0>(GetParam())); }
 };
+
+/// @brief コンテキストの種類と曲面の組ごとに、面エッジの描画を検証するフィクスチャ
+class SurfaceEdgeRenderTest : public SurfaceEntityRenderTest {};
 
 /// @brief コンテキストの種類ごとに、個別のエンティティの描画を検証するフィクスチャ
 class EntityRenderKindTest : public i_test::GLContextKindTest {};
@@ -533,6 +612,74 @@ TEST_P(EntityRenderKindTest, Draw_TrimmedSurface_MatchesTrimmedRegion) {
     EXPECT_EQ(comparison.stray_count, 0u);
     EXPECT_EQ(comparison.missing_count, 0u);
     EXPECT_GE(comparison.intersection_over_union, kMinSurfaceOverlap);
+}
+
+
+
+/**
+ * 面エッジ
+ */
+
+// kWireFrameでは、面を塗らずに、パラメータ矩形の4辺に沿って面エッジが描かれる
+TEST_P(SurfaceEdgeRenderTest, Draw_WireFrame_EdgesMatchParameterBoundary) {
+    const auto surface = std::get<1>(GetParam()).make();
+    auto setup = i_test::MakeRenderSetup(gl_);
+    setup.root->AddEntity(
+            std::dynamic_pointer_cast<i_ent::EntityBase>(surface));
+    auto& renderer = *setup.renderer;
+    renderer.SetDisplayMode(i_graph::DisplayMode::kWireFrame);
+    FitViewToSurface(renderer, *surface);
+
+    const auto image = i_test::Capture(renderer);
+
+    const auto comparison = CompareWithReference(
+            image,
+            MakeParameterBoundaryReferenceMask(
+                    *surface, renderer.Camera(), image.width, image.height),
+            kCurveTolerancePx);
+    EXPECT_EQ(gl_->GetError(), gl::kNoError);
+    EXPECT_GT(comparison.rendered_count, 0u);
+    EXPECT_EQ(comparison.stray_count, 0u);
+    EXPECT_EQ(comparison.missing_count, 0u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        SurfaceEdge, SurfaceEdgeRenderTest,
+        ::testing::Combine(
+                ::testing::Values(ContextKind::kMinimum, ContextKind::kLatest),
+                ::testing::Values(
+                        // 線織面 (118)
+                        SurfaceCase{"RuledSurface", &MakeRuled},
+                        // 回転面 (120): 回転角が360°未満のため継ぎ目は無い
+                        SurfaceCase{"SurfaceOfRevolution", &MakeRevolution},
+                        // 平行曲面 (122)
+                        SurfaceCase{"TabulatedCylinder", &MakeExtrusion},
+                        // NURBS曲面 (128): 専用の描画クラスでエッジを描く
+                        SurfaceCase{"RationalBSplineSurface", &MakeTrimBase})),
+        &MakeCaseName<SurfaceCase>);
+
+// kWireFrameのトリム面 (144) では、境界曲線に沿って面エッジが描かれる
+TEST_P(EntityRenderKindTest,
+       Draw_TrimmedSurfaceWireFrame_EdgesMatchTrimBoundary) {
+    const auto trimmed_case = MakeTrimmedDisk();
+    auto setup = i_test::MakeRenderSetup(gl_);
+    setup.root->AddEntity(trimmed_case.trimmed);
+    auto& renderer = *setup.renderer;
+    renderer.SetDisplayMode(i_graph::DisplayMode::kWireFrame);
+    FitViewToSurface(renderer, *trimmed_case.base);
+
+    const auto image = i_test::Capture(renderer);
+
+    // 参照形状は、元の曲面上で境界の円 (半径方向の位置1.0) を評価して作成する
+    auto reference = i_test::Mask::Zeros(image.width, image.height);
+    DrawSurfacePath(reference, *trimmed_case.base, renderer.Camera(),
+                    [](const double t) { return MapToTrimDisk(1.0, t); });
+    const auto comparison =
+            CompareWithReference(image, reference, kCurveTolerancePx);
+    EXPECT_EQ(gl_->GetError(), gl::kNoError);
+    EXPECT_GT(comparison.rendered_count, 0u);
+    EXPECT_EQ(comparison.stray_count, 0u);
+    EXPECT_EQ(comparison.missing_count, 0u);
 }
 
 

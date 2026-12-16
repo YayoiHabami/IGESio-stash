@@ -7,6 +7,8 @@ set(TEST_SOURCES
     render_test_utils.cpp
     test_entity_render_context.cpp
     test_gl_backend_context.cpp
+    test_line_width_context.cpp
+    test_mesh_render_context.cpp
     test_nurbs_render_context.cpp
     test_screenshot_context.cpp
     test_shader_availability_context.cpp

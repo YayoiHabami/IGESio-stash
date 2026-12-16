@@ -393,7 +393,7 @@ setterはGLコンテキスト前提を持たない（GL操作は次回描画時�
 - `SetDisplayMode(mode)`: `kShaded`（面+エッジ）/ `kWireFrame`（エッジのみ）/ `kNoEdge`（面のみ）。独立した曲線エンティティは常に描画される
 - `SetBackgroundColor(color)` / `GetBackgroundColor()`: 背景色（`igesio::Color`; RGBA）
 - `SetAmbientColor(color)` / `GetAmbientColor()`: 環境光の色（`igesio::Color`; αは無視）
-- `SetDisplaySize(w, h)`: ウィンドウリサイズ時に呼ぶ（反映は次回`Draw()`）
+- `SetDisplaySize(w, h)`: ウィンドウリサイズ時に呼ぶ（反映は次回`Draw()`）。幅と高さはウィンドウの大きさではなく、フレームバッファの画素数で指定する。HiDPI環境（macOSのRetina等）では両者が異なり、GLFWでは`glfwGetFramebufferSize`で取得する。起動時にはリサイズのコールバックが呼ばれないため、コンテキスト作成直後にも一度呼ぶ
 
 色の解決は「エンティティ固有色 → マテリアルオーバーライド → `DisplayState`の色/不透明度（最近接優先） → 選択ハイライト」の順に上書きされる。
 
