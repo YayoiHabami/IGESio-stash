@@ -263,6 +263,7 @@ class IOpenGL {
     virtual void DepthRange(gl::Double near_val, gl::Double far_val) = 0;
     virtual void ReadPixels(gl::Int x, gl::Int y, gl::Sizei width, gl::Sizei height,
                             gl::Enum format, gl::Enum type, void *data) = 0;
+    virtual void PixelStorei(gl::Enum pname, gl::Int param) = 0;
     virtual gl::Enum GetError() = 0;
 };
 

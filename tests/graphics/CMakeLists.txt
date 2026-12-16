@@ -15,6 +15,11 @@ set(TEST_SOURCES
     test_mesh_staging.cpp
     test_shader_override.cpp
     test_shader_include_expand.cpp
+    test_gl_version.cpp
+    test_buffer_texture.cpp
+    test_nurbs_parameter_texture.cpp
+    test_shader_availability.cpp
+    test_capture_screenshot.cpp
 )
 
 add_executable(test_graphics ${TEST_SOURCES})

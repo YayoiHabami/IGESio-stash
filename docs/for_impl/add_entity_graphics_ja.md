@@ -103,7 +103,7 @@ class MyNewEntityGraphics
     MyNewEntityGraphics(const MyNewEntityGraphics&) = delete;
     MyNewEntityGraphics& operator=(const MyNewEntityGraphics&) = delete;
 
-    // VAO以外のリソース (VBO, SSBO等) がある場合はCleanup()もオーバーライドする
+    // VAO以外のリソース (VBO, バッファテクスチャ等) がある場合はCleanup()もオーバーライドする
     // void Cleanup() override;
 
  protected:
@@ -258,7 +258,7 @@ void MyNewEntityGraphics::DrawImpl(
 
 ### ステップ 4: GLSLシェーダーを用意する
 
-`src/graphics/shaders/glsl/curves/` (または `glsl/surfaces/`) にGLSLファイルを作成する。
+`src/graphics/shaders/glsl/curves/` (または `glsl/surfaces/`) にGLSLファイルを作成する。シェーダーは、描画システムが要求する最低バージョンであるOpenGL 4.1(GLSL 4.10)までの機能で記述する。OpenGL 4.2以降の機能を使う場合は、`ShaderInfo::min_gl_version`に要求するバージョンを指定する(`docs/graphics/overview.md`の§9を参照)。
 
 使用できるシェーダーステージの組み合わせは以下の通り。
 
@@ -288,6 +288,8 @@ void MyNewEntityGraphics::DrawImpl(
 | `textureSampler` | `sampler2D` | テクスチャサンプラー |
 
 `view`/`projection`は`EntityRenderer`が全シェーダープログラムに設定する。光源関連(`viewPos_WorldSpace`/`ambientColor`/`numLights`/`lightPositions`/`lightAttenuations`/`lightColors`)は、`ShaderInfo`で`uses_lighting = true`を指定したシェーダーにのみ設定される(ユニフォーム契約の詳細は`docs/graphics/overview.md`の§6を参照)。
+
+配列のパラメータ(ノットベクトルや制御点等)をシェーダーに渡す場合は、`BufferTexture`(`include/igesio/graphics/core/buffer_texture.h`)を用いる。テクスチャユニット0は面のテクスチャ(`textureSampler`)が使用するため、バッファテクスチャは`kFirstBufferTextureUnit`以降のユニットに割り当てる。
 
 共通コードを再利用する場合は`glsl/common/`にファイルを置き、`#include "glsl/common/xxx.glsl"`でインクルードできる。
 

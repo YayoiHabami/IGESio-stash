@@ -7,6 +7,9 @@
 #     - if IGESIO_BUILD_GUI is ON, IGESIO_ENABLE_GRAPHICS is also set to ON
 #     - if IGESIO_BUILD_GUI is ON, IGESIO_ENABLE_TEXTURE_IO is also set to ON
 #   - IGESIO_BUILD_TESTING: Build the tests (default: OFF)
+#   - IGESIO_BUILD_GL_CONTEXT_TESTS: Build the tests that need a real OpenGL context (default: ON)
+#     - effective only if both IGESIO_BUILD_TESTING and IGESIO_ENABLE_GRAPHICS are ON
+#     - fetches GLFW to create the context (except on macOS, where CGL is used)
 #   - IGESIO_ENABLE_COVERAGE: Enable coverage reporting (default: OFF)
 #   - IGESIO_ENABLE_EIGEN: Enable Eigen support (default: ON)
 #       - Eigen is currently required for the project, so this option cannot be set to OFF.
@@ -381,8 +384,9 @@ if(IGESIO_ENABLE_GRAPHICS)
   # MX (multi-context): 関数ポインタはグローバルでなくGladGLContext構造体に持つ.
   # これによりグローバルなglad_glXxxシンボルが消え、利用側との衝突を避けつつ、
   # コンテキスト固有のロード (gladLoadGLContext) をライブラリ内部に封じ込められる.
-  # gl:core=4.3: graphicsモジュールはテッセレーション (GL 4.0) とSSBO (GL 4.3)
-  # に依存するため、要求バージョンと同じ4.3 coreで生成したローダを使用する.
+  # gl:core=4.3: graphicsモジュールが要求する最低バージョンは4.1 coreだが、
+  # 4.3までの関数 (コンピュートシェーダー等) を任意機能 (IOpenGL43) として
+  # 使えるよう、4.3 coreで生成したローダを使用する.
   # ターゲット名にigesio_接頭辞を付ける: add_subdirectory/FetchContentで本ライブラリを
   # 取り込む利用側が自前の同名gladターゲットを持つ場合の、CMakeターゲット名衝突を避けるため.
   add_library(igesio_glad_gl_core_43 STATIC
@@ -414,6 +418,14 @@ add_subdirectory(src)
 
 # Option to build tests
 option(IGESIO_BUILD_TESTING "Build the tests" OFF)
+
+# Option to build the tests that need a real OpenGL context (test_graphics_gl).
+# These tests create a hidden window with GLFW (CGL on macOS), so GLFW is
+# fetched when this is ON. Turn it OFF to build the tests without GLFW; the
+# tests that use the mock backend (test_graphics) are still built.
+# Effective only if both IGESIO_BUILD_TESTING and IGESIO_ENABLE_GRAPHICS are ON.
+option(IGESIO_BUILD_GL_CONTEXT_TESTS
+       "Build the tests that need a real OpenGL context" ON)
 
 # Add the tests subdirectory if IGESIO_BUILD_TESTING is ON
 if(IGESIO_BUILD_TESTING)

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +28,44 @@ namespace igesio::graphics::test {
 /// @note GL状態は変更せず、検証に使う呼び出しのみ公開メンバへ記録する.
 class MockOpenGL : public IOpenGL {
  public:
+    /// @brief TexBufferの呼び出し1回の引数
+    struct TexBufferCall {
+        /// @brief テクスチャのターゲット
+        gl::Enum target;
+        /// @brief テクスチャの内部フォーマット
+        gl::Enum internal_format;
+        /// @brief テクスチャに関連付けるバッファオブジェクトのID
+        gl::Uint buffer;
+        /// @brief 呼び出し時点でtargetにバインドされていたテクスチャのID
+        gl::Uint texture;
+    };
+
+    /// @brief `gl::kTextureBuffer`へのBufferData 1回分の内容
+    struct TextureBufferUpload {
+        /// @brief 転送先のバッファオブジェクトのID
+        gl::Uint buffer;
+        /// @brief 転送されたfloat配列
+        std::vector<float> values;
+    };
+
+    /// @brief BindTextureの呼び出し1回の内容
+    struct BindTextureCall {
+        /// @brief 呼び出し時点で有効なテクスチャユニット (`gl::kTexture0`基準)
+        gl::Enum unit;
+        /// @brief テクスチャのターゲット
+        gl::Enum target;
+        /// @brief バインドしたテクスチャオブジェクトのID (0は解除)
+        gl::Uint texture;
+    };
+
+    /// @brief PixelStoreiの呼び出し1回の内容
+    struct PixelStoreCall {
+        /// @brief 設定の種類 (`gl::kPackAlignment`等)
+        gl::Enum pname;
+        /// @brief 設定した値
+        gl::Int param;
+    };
+
     /// @brief uniform名 -> 直近のUniformMatrix4fv値 (16要素・列優先)
     std::unordered_map<std::string, std::array<float, 16>> last_matrix_by_name;
     /// @brief uniform名 -> 直近のUniformNfv値
@@ -47,6 +86,38 @@ class MockOpenGL : public IOpenGL {
     int buffer_data_calls = 0;
     /// @brief DeleteTexturesの呼び出し回数 (テクスチャの解放の観測用)
     int delete_textures_calls = 0;
+    /// @brief uniform名 -> 直近のUniform1i値 (サンプラーのユニット番号の観測用)
+    std::unordered_map<std::string, gl::Int> last_int_by_name;
+    /// @brief CreateProgramの呼び出し回数 (シェーダーのコンパイルの観測用)
+    int create_program_calls = 0;
+    /// @brief GenBuffersで払い出したIDの総数
+    int generated_buffers = 0;
+    /// @brief DeleteBuffersで解放したIDの総数
+    int deleted_buffers = 0;
+    /// @brief GenTexturesで払い出したIDの総数
+    int generated_textures = 0;
+    /// @brief DeleteTexturesで解放したIDの総数
+    int deleted_textures = 0;
+    /// @brief TexBufferの呼び出しの列
+    std::vector<TexBufferCall> tex_buffer_calls;
+    /// @brief `gl::kTextureBuffer`へのBufferDataの列
+    std::vector<TextureBufferUpload> texture_buffer_uploads;
+    /// @brief ActiveTextureに渡された値の列
+    std::vector<gl::Enum> active_texture_calls;
+    /// @brief BindTextureの呼び出しの列
+    std::vector<BindTextureCall> bind_texture_calls;
+    /// @brief PixelStoreiの呼び出しの列
+    std::vector<PixelStoreCall> pixel_store_calls;
+    /// @brief ReadPixelsの各呼び出しの時点で有効だった、行のそろえの値の列
+    std::vector<gl::Int> read_pixels_pack_alignments;
+    /// @brief `gl::kPackAlignment`の現在の値 (既定はOpenGLの初期値の4)
+    gl::Int pack_alignment = 4;
+    /// @brief 画素データを伴うTexImage2Dの各呼び出しの時点で有効だった、
+    ///        行のそろえの値の列
+    /// @note 領域の確保だけを行う呼び出し (画素データがnullptr) は記録しない
+    std::vector<gl::Int> tex_image_unpack_alignments;
+    /// @brief `gl::kUnpackAlignment`の現在の値 (既定はOpenGLの初期値の4)
+    gl::Int unpack_alignment = 4;
     /// @brief ContextVersionが返すバージョン (既定は最低バージョン)
     GLVersion context_version = kMinGLVersion;
     /// @brief MaxTextureBufferSizeが返すテクセル数の上限
@@ -70,10 +141,13 @@ class MockOpenGL : public IOpenGL {
 
 
     /**
-     * glUniform (fv/matrixのみ記録. 他はno-op)
+     * glUniform (1i/fv/matrixのみ記録. 他はno-op)
      */
 
-    void Uniform1i(gl::Int, gl::Int) override {}
+    void Uniform1i(gl::Int location, gl::Int v0) override {
+        const auto it = loc_to_name_.find(location);
+        if (it != loc_to_name_.end()) last_int_by_name[it->second] = v0;
+    }
     void Uniform2i(gl::Int, gl::Int, gl::Int) override {}
     void Uniform3i(gl::Int, gl::Int, gl::Int, gl::Int) override {}
     void Uniform4i(gl::Int, gl::Int, gl::Int, gl::Int, gl::Int) override {}
@@ -130,7 +204,10 @@ class MockOpenGL : public IOpenGL {
      * Program (リンクは常に成功扱い)
      */
 
-    gl::Uint CreateProgram() override { return next_id_++; }
+    gl::Uint CreateProgram() override {
+        ++create_program_calls;
+        return next_id_++;
+    }
     void DeleteProgram(gl::Uint) override {}
     void GetProgramInfoLog(gl::Uint, gl::Sizei, gl::Sizei* length, gl::Char*) override {
         if (length) *length = 0;
@@ -168,13 +245,28 @@ class MockOpenGL : public IOpenGL {
      * Buffers
      */
 
-    void BindBuffer(gl::Enum, gl::Uint) override {}
-    void BindBufferBase(gl::Enum, gl::Uint, gl::Uint) override {}
-    void BufferData(gl::Enum, gl::Sizeiptr, const void*, gl::Enum) override {
-        ++buffer_data_calls;
+    void BindBuffer(gl::Enum target, gl::Uint buffer) override {
+        bound_buffer_by_target_[target] = buffer;
     }
-    void DeleteBuffers(gl::Sizei, const gl::Uint*) override {}
-    void GenBuffers(gl::Sizei n, gl::Uint* buffers) override { FillIds(n, buffers); }
+    void BindBufferBase(gl::Enum, gl::Uint, gl::Uint) override {}
+    void BufferData(gl::Enum target, gl::Sizeiptr size, const void* data,
+                    gl::Enum) override {
+        ++buffer_data_calls;
+        // バッファテクスチャ用の転送のみ、内容をfloat配列として記録する
+        if (target != gl::kTextureBuffer || data == nullptr) return;
+        const auto* values = static_cast<const float*>(data);
+        const auto count = static_cast<std::size_t>(size) / sizeof(float);
+        texture_buffer_uploads.push_back(
+                {bound_buffer_by_target_[target],
+                 std::vector<float>(values, values + count)});
+    }
+    void DeleteBuffers(gl::Sizei n, const gl::Uint*) override {
+        deleted_buffers += n;
+    }
+    void GenBuffers(gl::Sizei n, gl::Uint* buffers) override {
+        generated_buffers += n;
+        FillIds(n, buffers);
+    }
     void GetBufferSubData(gl::Enum, gl::Intptr, gl::Sizeiptr, void*) override {}
 
 
@@ -183,17 +275,34 @@ class MockOpenGL : public IOpenGL {
      * Textures
      */
 
-    void ActiveTexture(gl::Enum) override {}
-    void BindTexture(gl::Enum, gl::Uint) override {}
-    void DeleteTextures(gl::Sizei, const gl::Uint*) override {
+    void ActiveTexture(gl::Enum texture) override {
+        active_texture_ = texture;
+        active_texture_calls.push_back(texture);
+    }
+    void BindTexture(gl::Enum target, gl::Uint texture) override {
+        bound_texture_by_target_[target] = texture;
+        bind_texture_calls.push_back({active_texture_, target, texture});
+    }
+    void DeleteTextures(gl::Sizei n, const gl::Uint*) override {
         ++delete_textures_calls;
+        deleted_textures += n;
     }
     void GenerateMipmap(gl::Enum) override {}
-    void GenTextures(gl::Sizei n, gl::Uint* textures) override { FillIds(n, textures); }
+    void GenTextures(gl::Sizei n, gl::Uint* textures) override {
+        generated_textures += n;
+        FillIds(n, textures);
+    }
     void TexImage2D(gl::Enum, gl::Int, gl::Int, gl::Sizei, gl::Sizei, gl::Int,
-                    gl::Enum, gl::Enum, const void*) override {}
+                    gl::Enum, gl::Enum, const void* pixels) override {
+        if (pixels == nullptr) return;
+        tex_image_unpack_alignments.push_back(unpack_alignment);
+    }
     void TexParameteri(gl::Enum, gl::Enum, gl::Int) override {}
-    void TexBuffer(gl::Enum, gl::Enum, gl::Uint) override {}
+    void TexBuffer(gl::Enum target, gl::Enum internal_format,
+                   gl::Uint buffer) override {
+        tex_buffer_calls.push_back({target, internal_format, buffer,
+                                    bound_texture_by_target_[target]});
+    }
 
 
 
@@ -238,6 +347,10 @@ class MockOpenGL : public IOpenGL {
         // GetCurrentViewport (gl::kViewport) は4要素を要求する
         if (pname == gl::kViewport) {
             data[0] = data[1] = data[2] = data[3] = 0;
+        } else if (pname == gl::kPackAlignment) {
+            data[0] = pack_alignment;
+        } else if (pname == gl::kUnpackAlignment) {
+            data[0] = unpack_alignment;
         } else {
             data[0] = 0;
         }
@@ -247,7 +360,14 @@ class MockOpenGL : public IOpenGL {
     void PolygonOffset(gl::Float, gl::Float) override {}
     void DepthRange(gl::Double, gl::Double) override {}
     void ReadPixels(gl::Int, gl::Int, gl::Sizei, gl::Sizei, gl::Enum, gl::Enum,
-                    void*) override {}
+                    void*) override {
+        read_pixels_pack_alignments.push_back(pack_alignment);
+    }
+    void PixelStorei(gl::Enum pname, gl::Int param) override {
+        pixel_store_calls.push_back({pname, param});
+        if (pname == gl::kPackAlignment) pack_alignment = param;
+        if (pname == gl::kUnpackAlignment) unpack_alignment = param;
+    }
     gl::Enum GetError() override { return gl::kNoError; }
 
 
@@ -261,6 +381,13 @@ class MockOpenGL : public IOpenGL {
     std::unordered_map<std::string, gl::Int> name_to_loc_;
     /// @brief location -> uniform名 (記録時の逆引き)
     std::unordered_map<gl::Int, std::string> loc_to_name_;
+    /// @brief ターゲット -> バインド中のバッファオブジェクトのID
+    std::unordered_map<gl::Enum, gl::Uint> bound_buffer_by_target_;
+    /// @brief ターゲット -> バインド中のテクスチャオブジェクトのID
+    /// @note テクスチャユニットは区別しない (直近のBindTextureの値)
+    std::unordered_map<gl::Enum, gl::Uint> bound_texture_by_target_;
+    /// @brief 有効なテクスチャユニット (OpenGLの初期値はGL_TEXTURE0)
+    gl::Enum active_texture_ = gl::kTexture0;
 
     /// @brief uniform名にlocationを採番する (既出なら同じ値を返す)
     gl::Int LocationOf(const gl::Char* name) {

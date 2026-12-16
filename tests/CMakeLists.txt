@@ -7,6 +7,12 @@ add_subdirectory(models)
 # graphicsテストはOpenGL有効時のみ (モックでGLなしに動作する)
 if(IGESIO_ENABLE_GRAPHICS)
     add_subdirectory(graphics)
+
+    # 実OpenGLコンテキストを用いるテスト (コンテキストを作成できない環境では
+    # 実行時にスキップする)
+    if(IGESIO_BUILD_GL_CONTEXT_TESTS)
+        add_subdirectory(graphics_gl)
+    endif()
 endif()
 
 # extensionsテストは対応する拡張が有効な場合のみ

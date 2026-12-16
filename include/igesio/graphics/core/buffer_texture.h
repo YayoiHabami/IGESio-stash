@@ -69,7 +69,8 @@ class BufferTexture {
     ///         (この場合はリソースを保持しない)
     /// @throw std::invalid_argument valuesの要素数が、formatの1テクセル
     ///        あたりのfloat数の倍数でない場合
-    /// @note 既存のリソースを解放してから転送する
+    /// @note 既存のリソースを解放してから転送する. falseを返す場合も既存の
+    ///       リソースは解放される. 例外を投げる場合は既存のリソースを保持する
     bool Upload(const std::vector<float>& values, BufferTextureFormat format);
 
     /// @brief テクスチャユニットにバインドし、シェーダーのサンプラーに関連付ける

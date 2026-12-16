@@ -70,6 +70,7 @@ IGESioライブラリのビルドをカスタマイズするためのCMakeオプ
 | `IGESIO_BUILD_EXAMPLE` | examplesをビルドする | OFF |
 | `IGESIO_BUILD_GUI` | GUI（GLFWおよびImGuiを使用）を例としてビルドする<br>※ このオプションがONのとき、`IGESIO_ENABLE_GRAPHICS`、`IGESIO_ENABLE_TEXTURE_IO`も有効化される | OFF |
 | `IGESIO_BUILD_TESTING` | テストをビルドする | OFF |
+| `IGESIO_BUILD_GL_CONTEXT_TESTS` | 実際のOpenGLコンテキストを必要とするテスト（`test_graphics_gl`）をビルドする<br>※ `IGESIO_BUILD_TESTING`と`IGESIO_ENABLE_GRAPHICS`がともにONの場合にのみ有効。有効なとき、GLFWもインストールされる（macOSを除く） | ON |
 | `IGESIO_ENABLE_COVERAGE` | カバレッジレポートを有効にする | OFF |
 | `IGESIO_ENABLE_EIGEN` | Eigenサポートを有効にする | OFF |
 | `IGESIO_ENABLE_GRAPHICS` | OpenGL（glad）サポートを有効にする | OFF |
@@ -174,5 +175,18 @@ ctest
 
 **個別テスト実行ファイルを使用する場合**:
 各テスト実行ファイルを直接実行します（例: `test_common`, `test_utils`, `test_entities`, `test_models`, `test_igesio`）。
+
+**描画システムのテスト**:
+`IGESIO_ENABLE_GRAPHICS`がONの場合は、次のテスト実行ファイルもビルドされます。
+
+- `test_graphics`: OpenGLの関数のモックを使用するため、OpenGLコンテキストが無くても実行できます。
+- `test_graphics_gl`: 実際のOpenGLコンテキスト（GLFWで作成する非表示のウィンドウ、macOSではCGL）で描画し、CPUで評価した形状と比較します。OpenGL 4.1のコンテキストを作成できない環境では、各テストはスキップされます。`IGESIO_BUILD_GL_CONTEXT_TESTS`がOFFの場合はビルドされません。
+
+`test_graphics_gl`の動作は、次の環境変数で変更できます。
+
+| 環境変数 | 説明 |
+|----------|------|
+| `IGESIO_REQUIRE_GL_CONTEXT` | `0`以外の値を設定すると、OpenGLコンテキストを作成できない場合に、スキップではなく失敗として扱う |
+| `IGESIO_GL_TEST_OUTPUT_DIR` | 設定すると、比較に失敗したテストの描画結果と参照画像を、このディレクトリにPPM形式で書き出す（ディレクトリは作成済みであること） |
 
 テストの詳細な定義については、各 `tests` サブディレクトリ内の `CMakeLists.txt` を参照してください（例: [tests/CMakeLists.txt](tests/CMakeLists.txt), [tests/common/CMakeLists.txt](tests/common/CMakeLists.txt)）。

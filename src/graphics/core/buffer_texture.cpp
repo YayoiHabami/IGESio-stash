@@ -37,14 +37,16 @@ constexpr gl::Enum ToInternalFormat(const BufferTextureFormat format) {
 
 bool BufferTexture::Upload(const std::vector<float>& values,
                            const BufferTextureFormat format) {
-    Cleanup();
-
+    // 引数の検査は既存のリソースを解放する前に行う
+    // (例外を投げる場合に、保持中のリソースを失わないようにするため)
     const std::size_t components = ComponentsPerTexel(format);
     if (values.size() % components != 0) {
         throw std::invalid_argument(
                 "BufferTexture::Upload: the number of values must be a "
                 "multiple of the number of components per texel");
     }
+
+    Cleanup();
     if (!gl_ || values.empty()) return false;
 
     // テクセル数がドライバの上限を超える場合は転送しない

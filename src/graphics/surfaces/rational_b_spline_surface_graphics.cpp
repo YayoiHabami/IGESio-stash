@@ -114,9 +114,12 @@ void RationalBSplineSurfaceGraphics::DoSynchronize() {
 
     bool success = true;
     for (int i = 0; i < num_ref_points_u; ++i) {
-        float u = u_start + (u_end - u_start) * i / (num_ref_points_u - 1);
+        // 単精度に丸めると範囲の端をわずかに超えて評価に失敗するため、倍精度で扱う
+        const double u =
+                u_start + (u_end - u_start) * i / (num_ref_points_u - 1);
         for (int j = 0; j < num_ref_points_v; ++j) {
-            float v = v_start + (v_end - v_start) * j / (num_ref_points_v - 1);
+            const double v =
+                    v_start + (v_end - v_start) * j / (num_ref_points_v - 1);
             auto point = entity_->TryGetDefinedPointAt(u, v);
             if (!point) {
                 success = false;

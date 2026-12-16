@@ -61,7 +61,7 @@
 |---|---|
 | `DrawImpl(shader, viewport)` | 常にオーバーライドが必要。OpenGL描画コマンドを実行する |
 | `DoSynchronize()` | 常にオーバーライドが必要。VAO/VBOを構築する(呼び出しは`Synchronize()`経由) |
-| `Cleanup()` | VAO以外のOpenGLリソース (VBO, SSBO等) がある場合にオーバーライド |
+| `Cleanup()` | VAO以外のOpenGLリソース (VBO, バッファテクスチャ等) がある場合にオーバーライド |
 | `IsDrawable()` | `vao_ != 0` 以外の条件が必要な場合にオーバーライド |
 | `CurrentGeometryKey()` | 既定実装(自エンティティ+DE変換チェーン+物理従属子`GetChildIDs`の再帰結合)で参照集合を網羅できない場合のみオーバーライド |
 
@@ -100,7 +100,8 @@
 
 | 関数 | 説明 |
 |---|---|
-| `Initialize()` | シェーダーのコンパイル・リンクを行う |
+| `Initialize()` | シェーダーのコンパイル・リンクを行う (コンテキストで使用できないシェーダーは対象外) |
+| `IsShaderAvailable(id)` | 指定のシェーダーがこのレンダラのコンテキストで使用できるかを返す (`ShaderInfo::min_gl_version`とコンテキストのバージョンで判定する。`overview.md`§9) |
 | `Draw()` | Sceneツリーと同期(Reconcile)したうえで全エンティティを描画する |
 | `CaptureScreenshot()` | 現在の描画状態をキャプチャして `Texture` を返す |
 | `Camera()` | カメラへの参照を返す |
@@ -122,6 +123,27 @@
 `DisplayFilter`は非表示にするエンティティ型の集合（`hidden_types`）とアセンブリIDの集合（`hidden_assemblies`）を保持する構造体で、`ShouldRender(type)`/`ShouldRenderAssembly(id)`で描画対象かを判定する。除外された型・アセンブリの描画オブジェクトは温存され、解除時に再利用される。隠したアセンブリは部分木ごと走査しないため、そのレンダラでは描画オブジェクトが生成されない。
 
 選択状態はレンダラではなく`models::Scene`/`SelectionSet`が保持する。レンダラはピッキングでIDを返すのみで、選択の確定は`Scene`(対話では`TrySelectWithLock`)が行う。
+
+### `IOpenGL` (`include/igesio/graphics/core/i_open_gl.h`)
+
+OpenGLの関数を抽象化するインターフェース。実装は`CreateGLBackend(loader)`(`include/igesio/graphics/core/gl_backend.h`)が生成する。OpenGLの関数に対応する関数(`glViewport`に対する`Viewport`等)のほかに、コンテキストの能力を取得する次の関数を持つ。いずれもOpenGLの関数を呼ばない。
+
+| 関数 | 説明 |
+|---|---|
+| `ContextVersion()` | コンテキストのOpenGLバージョン (`GLVersion`) を返す |
+| `MaxTextureBufferSize()` | バッファテクスチャが保持できるテクセル数の上限を返す |
+| `GL43()` | OpenGL 4.2〜4.3で追加された関数のインターフェース (`IOpenGL43`; `DispatchCompute`/`GLMemoryBarrier`) を返す。コンテキストがOpenGL 4.3未満の場合は`nullptr` |
+
+### `BufferTexture` (`include/igesio/graphics/core/buffer_texture.h`)
+
+float配列をシェーダーに渡すバッファテクスチャ(バッファオブジェクトと、それを参照するテクスチャオブジェクトの組)を管理するクラス。シェーダー側では`uniform samplerBuffer`として宣言し、`texelFetch(sampler, index)`で読み出す。テクスチャユニットの割り当ては`overview.md`§6を参照。
+
+| 関数 | 説明 |
+|---|---|
+| `Upload(values, format)` | float配列をGPUに転送する。`format`は1テクセルの形式 (`BufferTextureFormat::kR32F`/`kRgba32F`)。配列が空の場合、またはテクセル数が`IOpenGL::MaxTextureBufferSize()`を超える場合は`false`を返し、リソースを保持しない |
+| `BindToSampler(shader, sampler_name, unit)` | テクスチャユニット`unit`にバインドし、シェーダーのサンプラーに関連付ける |
+| `Cleanup()` | GPUリソースを解放する |
+| `IsEmpty()` | GPUリソースを保持していないかを返す |
 
 ## 状態関連クラス (PULL元)
 
@@ -180,7 +202,7 @@
 | `SegmentGraphics` | Type 110 Form 0-1 | `kSegment` | CPU離散化 (汎用シェーダー流用) |
 | `LineGraphics` | Type 110 Form 2 | `kLine` | ジオメトリシェーダーで無限延長 |
 | `PointGraphics` | Type 116 | `kPoint` | 点描画 |
-| `RationalBSplineCurveGraphics` | Type 126 | `kRationalBSplineCurve` | GPUパラメトリック, テッセレーション + SSBO |
+| `RationalBSplineCurveGraphics` | Type 126 | `kRationalBSplineCurve` | GPUパラメトリック, テッセレーション + バッファテクスチャ |
 | `CurveOnAParametricSurfaceGraphics` | Type 142 | (独自 or 汎用) | 対応するシェーダーによる |
 
 ### 曲面系
@@ -188,7 +210,7 @@
 | クラス | 対象 | ShaderId | 方式 |
 |---|---|---|---|
 | `ISurfaceGraphics` | ISurface 汎用 | `kGeneralSurface` | CPU離散化, VBO + EBO, 光源計算あり |
-| `RationalBSplineSurfaceGraphics` | Type 128 | `kRationalBSplineSurface` | GPUパラメトリック, テッセレーション + SSBO, 光源計算あり |
+| `RationalBSplineSurfaceGraphics` | Type 128 | `kRationalBSplineSurface` | GPUパラメトリック, テッセレーション + バッファテクスチャ, 光源計算あり |
 
 ## MaterialProperty (`include/igesio/graphics/core/material_property.h`)
 

@@ -11,6 +11,7 @@
  *       - 解除 (`ClearShaderOverride`/`ClearShaderOverrides`) と`FindShaderOverride`
  *       - 表示モード (kWireFrame) の取捨が元IDのカテゴリで行われること
  *       - `FindMaterialProperty`と、テクスチャの貼り直し/解除での旧テクスチャ解放
+ *       - テクスチャの画素を転送する際の、行のそろえの設定と復元
  * @note ShaderRegistryに登録解除は無いため、登録は関数内staticで1回に限る.
  *       プログラムIDは実装の採番に依存するため、差し替えの有無で使われた
  *       プログラム集合の差として観測する.
@@ -94,6 +95,14 @@ std::shared_ptr<i_ent::RationalBSplineSurface> MakePlane() {
 i_graph::Texture MakeTexture(const unsigned char value) {
     const std::vector<unsigned char> data(2 * 2 * 4, value);
     return i_graph::Texture(2, 2, true, data.data());
+}
+
+/// @brief 幅が4の倍数でないRGBのテクスチャを作成する
+/// @return 幅6、高さ2、全画素が同じ値のテクスチャ
+/// @note 1行が18バイトで、行のそろえが4バイトの場合は行末に余白が入る
+i_graph::Texture MakeUnalignedRgbTexture() {
+    const std::vector<unsigned char> data(6 * 2 * 3, 10);
+    return i_graph::Texture(6, 2, false, data.data());
 }
 
 /// @brief 平面1つのSceneと初期化済みレンダラをまとめたテスト用の構成
@@ -342,4 +351,48 @@ TEST(MaterialOverrideTest, SyncTexture_ReleasesPreviousTexture) {
     f->renderer->ClearMaterialProperty(id);
     f->renderer->Draw();
     EXPECT_GE(f->gl->delete_textures_calls - after_second, 1);
+}
+
+// テクスチャの画素は、行のそろえを1バイトにした状態で転送する
+TEST(MaterialOverrideTest, SyncTexture_UploadsPixelsWithByteAlignment) {
+    std::unique_ptr<Fixture> f;
+    try {
+        f = std::make_unique<Fixture>();
+    } catch (const igesio::ImplementationError& e) {
+        GTEST_SKIP() << "シェーダー初期化不可: " << e.what();
+    }
+    i_graph::MaterialProperty mp;
+    mp.texture = MakeUnalignedRgbTexture();
+    mp.use_texture = true;
+
+    f->renderer->SetMaterialProperty(f->plane->GetID(), mp);
+    f->renderer->Draw();
+
+    // 同期のたびに転送されるため、転送の回数は問わない
+    ASSERT_FALSE(f->gl->tex_image_unpack_alignments.empty());
+    for (const auto alignment : f->gl->tex_image_unpack_alignments) {
+        EXPECT_EQ(alignment, 1);
+    }
+}
+
+// 転送の後は、行のそろえが転送前の値に戻っている
+TEST(MaterialOverrideTest, SyncTexture_RestoresUnpackAlignment) {
+    std::unique_ptr<Fixture> f;
+    try {
+        f = std::make_unique<Fixture>();
+    } catch (const igesio::ImplementationError& e) {
+        GTEST_SKIP() << "シェーダー初期化不可: " << e.what();
+    }
+    // OpenGLの既定値 (4) とも、転送の間に使われる値 (1) とも異なる値
+    const i_graph::gl::Int caller_alignment = 2;
+    f->gl->unpack_alignment = caller_alignment;
+    i_graph::MaterialProperty mp;
+    mp.texture = MakeUnalignedRgbTexture();
+    mp.use_texture = true;
+
+    f->renderer->SetMaterialProperty(f->plane->GetID(), mp);
+    f->renderer->Draw();
+
+    ASSERT_FALSE(f->gl->tex_image_unpack_alignments.empty());
+    EXPECT_EQ(f->gl->unpack_alignment, caller_alignment);
 }

@@ -9,16 +9,8 @@ set(GUI_EXAMPLE_SOURCES
 if(IGESIO_BUILD_GUI)
     include(FetchContent)
 
-    # Fetch GLFW
-    FetchContent_Declare(
-        glfw
-        GIT_REPOSITORY https://github.com/glfw/glfw.git
-        GIT_TAG 3.3.8
-    )
-    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    # Fetch GLFW (shared with the tests that need a real OpenGL context)
+    include(${PROJECT_SOURCE_DIR}/cmake/fetch_glfw.cmake)
 
     # Fetch ImGui
     FetchContent_Declare(
@@ -27,7 +19,7 @@ if(IGESIO_BUILD_GUI)
         GIT_TAG v1.90.1
     )
 
-    FetchContent_MakeAvailable(glfw imgui)
+    FetchContent_MakeAvailable(imgui)
 
     # ImGui source files
     set(IMGUI_SOURCES

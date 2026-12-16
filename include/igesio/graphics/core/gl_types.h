@@ -134,6 +134,11 @@ constexpr Enum kFloat        = 0x1406;  // GL_FLOAT
 // ピクセルフォーマット
 constexpr Enum kRgb  = 0x1907;  // GL_RGB
 constexpr Enum kRgba = 0x1908;  // GL_RGBA
+// 画素の格納方法
+constexpr Enum kPackAlignment   = 0x0D05;  // GL_PACK_ALIGNMENT
+constexpr Enum kUnpackAlignment = 0x0CF5;  // GL_UNPACK_ALIGNMENT
+// 行のそろえ (GL_PACK_ALIGNMENT/GL_UNPACK_ALIGNMENT) の初期値 [バイト]
+constexpr Int kDefaultPixelAlignment = 4;
 // テクスチャ
 constexpr Enum kTexture2D        = 0x0DE1;  // GL_TEXTURE_2D
 constexpr Enum kTexture0         = 0x84C0;  // GL_TEXTURE0

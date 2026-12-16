@@ -70,6 +70,7 @@ The IGESio library provides the following CMake options to customize the build p
 | `IGESIO_BUILD_EXAMPLE` | Build examples | OFF |
 | `IGESIO_BUILD_GUI` | Build GUI example using GLFW and ImGui<br>Note: When this option is ON, `IGESIO_ENABLE_GRAPHICS`, `IGESIO_ENABLE_TEXTURE_IO` are also enabled | OFF |
 | `IGESIO_BUILD_TESTING` | Build tests | OFF |
+| `IGESIO_BUILD_GL_CONTEXT_TESTS` | Build the tests that need a real OpenGL context (`test_graphics_gl`)<br>Note: Effective only when both `IGESIO_BUILD_TESTING` and `IGESIO_ENABLE_GRAPHICS` are ON. When it is effective, GLFW is fetched (except on macOS) | ON |
 | `IGESIO_ENABLE_COVERAGE` | Enable coverage reporting | OFF |
 | `IGESIO_ENABLE_EIGEN` | Enable Eigen support | OFF |
 | `IGESIO_ENABLE_GRAPHICS` | Enable OpenGL (glad) support | OFF |
@@ -173,5 +174,18 @@ ctest
 
 **Using individual test executables**:
 Run each test executable directly (e.g., `test_common`, `test_utils`, `test_entities`, `test_models`, `test_igesio`).
+
+**Tests of the graphics module**:
+When `IGESIO_ENABLE_GRAPHICS` is ON, the following test executables are also built.
+
+- `test_graphics`: Uses a mock of the OpenGL functions, so it runs without an OpenGL context.
+- `test_graphics_gl`: Renders with a real OpenGL context (a hidden window created with GLFW, or CGL on macOS) and compares the result with the shape evaluated on the CPU. In an environment where no OpenGL 4.1 context can be created, each test is skipped. It is not built when `IGESIO_BUILD_GL_CONTEXT_TESTS` is OFF.
+
+The behavior of `test_graphics_gl` can be changed with the following environment variables.
+
+| Environment variable | Description |
+|----------------------|-------------|
+| `IGESIO_REQUIRE_GL_CONTEXT` | When set to a value other than `0`, a test fails instead of being skipped if no OpenGL context can be created |
+| `IGESIO_GL_TEST_OUTPUT_DIR` | When set, the rendered image and the reference image of a failed comparison are written to this directory in PPM format (the directory must already exist) |
 
 For detailed test definitions, refer to the `CMakeLists.txt` files in each `tests` subdirectory (e.g., [tests/CMakeLists.txt](tests/CMakeLists.txt), [tests/common/CMakeLists.txt](tests/common/CMakeLists.txt)).

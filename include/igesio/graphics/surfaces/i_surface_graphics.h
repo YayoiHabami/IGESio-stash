@@ -93,7 +93,7 @@ class ISurfaceGraphics
     void DoSynchronize() override;
 
     /// @brief OpenGLリソースを解放する
-    /// @note SSBO等のOpenGLリソースを解放する
+    /// @note VBO等のOpenGLリソースを解放する
     void Cleanup() override;
 
  protected:

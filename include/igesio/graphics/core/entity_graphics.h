@@ -266,8 +266,16 @@ class EntityGraphics : public IEntityGraphics {
 
         gl::Enum format = (material_property_.texture.HasAlpha()) ? gl::kRgba : gl::kRgb;
         auto [width, height] = material_property_.texture.GetSize();
+
+        // 既定では各行の先頭が4バイト境界にあるものとして読まれ、幅が4の倍数でない
+        // RGBの画像は2行目以降がずれる. 隙間なく並んだ画素をそのまま渡すため、
+        // 転送の間だけ1バイト境界にする
+        gl::Int prev_unpack_alignment = gl::kDefaultPixelAlignment;
+        gl_->GetIntegerv(gl::kUnpackAlignment, &prev_unpack_alignment);
+        gl_->PixelStorei(gl::kUnpackAlignment, 1);
         gl_->TexImage2D(gl::kTexture2D, 0, format, width, height, 0,
                         format, gl::kUnsignedByte, material_property_.texture.GetData());
+        gl_->PixelStorei(gl::kUnpackAlignment, prev_unpack_alignment);
         gl_->GenerateMipmap(gl::kTexture2D);
     }
 

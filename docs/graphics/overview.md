@@ -2,9 +2,9 @@
 
 ## 1. 全体構成
 
-IGESioの描画システムはOpenGL 4.3以上のcoreプロファイルコンテキストを要求し、エンティティごとに適切なGLSLシェーダーを割り当てて描画を行う。
-曲線描画のテッセレーション(GL 4.0)と、NURBS曲線・曲面のパラメータ転送に用いるSSBO(GL 4.3)に依存するため、4.3未満のコンテキストでは`CreateGLBackend`が`ImplementationError`を送出する。
-macOSはOpenGL 4.1までのサポートであるため、描画システムは利用できない。
+IGESioの描画システムはOpenGL 4.1以上のcoreプロファイルコンテキストを要求し、エンティティごとに適切なGLSLシェーダーを割り当てて描画を行う。
+4.1未満のコンテキストでは`CreateGLBackend`が`ImplementationError`を送出する。
+OpenGL 4.2以降の機能(コンピュートシェーダー等)は、コンテキストが対応する場合にのみ使える任意機能として扱う(§9を参照)。
 主要なコンポーネントは以下の通り。
 
 ```
@@ -26,12 +26,12 @@ IEntityGraphics (型消去基底クラス)
     ├── CopiousDataGraphics         ← Type 106
     ├── SegmentGraphics             ← Type 110, 線分/半直線 (GPU)
     ├── LineGraphics                ← Type 110, 直線 (ジオメトリシェーダー)
-    ├── RationalBSplineCurveGraphics← Type 126 (テッセレーション+SSBO)
+    ├── RationalBSplineCurveGraphics← Type 126 (テッセレーション+バッファテクスチャ)
     ├── CurveOnAParametricSurfaceGraphics ← Type 142
     ├── PointGraphics               ← Type 116
     ├── CompositeCurveGraphics      ← Type 102 (child_graphics_に子曲線を保持)
     └── ISurfaceGraphics            ← ISurface汎用 (CPU離散化)
-        └── RationalBSplineSurfaceGraphics ← Type 128 (テッセレーション+SSBO)
+        └── RationalBSplineSurfaceGraphics ← Type 128 (テッセレーション+バッファテクスチャ)
 ```
 
 ShaderIdはコンパイル時のテンプレート引数ではなく、実行時のメンバ(`shader_id_`)として保持する。
@@ -47,8 +47,10 @@ include/igesio/graphics/
 │   ├── shader_code.h             ← ShaderCode: GLSLソースコード一式
 │   ├── entity_graphics.h         ← EntityGraphics<T>: テンプレート基底 (複合も担う)
 │   ├── draw_context.h            ← DrawContext: 描画時にPULLする選択等の参照束
-│   ├── i_open_gl.h               ← OpenGLラッパーインターフェース
-│   ├── open_gl.h                 ← OpenGLラッパー実装
+│   ├── gl_types.h                ← OpenGLの型と定数、GLVersion、kMinGLVersion
+│   ├── i_open_gl.h               ← OpenGLラッパーインターフェース (IOpenGL / IOpenGL43)
+│   ├── gl_backend.h              ← CreateGLBackend(): OpenGLラッパー実装の生成
+│   ├── buffer_texture.h          ← BufferTexture: float配列を渡すバッファテクスチャ
 │   ├── camera.h                  ← カメラ (透視/正投影/斜投影)
 │   ├── light.h                   ← 光源 (平行光源/点光源)
 │   ├── material_property.h       ← マテリアルプロパティ
@@ -101,14 +103,14 @@ src/graphics/
 | `kSegment` | Type 110, Form 0-1 (線分/半直線) | 汎用曲線シェーダーと共用 |
 | `kLine` | Type 110, Form 2 (直線) | ジオメトリシェーダーで無限延長 |
 | `kPoint` | Type 116: Point | 点描画専用 |
-| `kRationalBSplineCurve` | Type 126: NURBS曲線 | テッセレーション + SSBO |
+| `kRationalBSplineCurve` | Type 126: NURBS曲線 | テッセレーション + バッファテクスチャ |
 | `kSurfaceEdge` | 面の境界エッジ | 汎用曲線シェーダーを再利用; 表示モードで取捨 |
 | `kGeneralSurface` | ISurfaceを継承する全クラス (汎用) | CPU上でメッシュを生成して転送、光源計算あり |
-| `kRationalBSplineSurface` | Type 128: NURBS曲面 | テッセレーション + SSBO、光源計算あり |
+| `kRationalBSplineSurface` | Type 128: NURBS曲面 | テッセレーション + バッファテクスチャ、光源計算あり |
 | `kComposite` | 複数子要素を持つエンティティ | 統合`EntityGraphics`が`child_graphics_`で子を保持; 描画は子へ委譲 (番兵値; シェーダーコード無し) |
 | `kNone` | (番兵値) | シェーダー未指定を表す (シェーダーコード無し) |
 
-各シェーダーの性質はID自体には持たせず、`ShaderRegistry`(`include/igesio/graphics/shader_registry.h`)が保持する`ShaderInfo`(名前・`ShaderCode`・光源使用フラグ・描画カテゴリ)をメタ情報として参照する。`UsesLighting()`/`IsSurfaceFill()`/`HasSpecificShaderCode()`/`ToString()`はいずれもこのメタ情報を引くヘルパーである。表示モード(shaded/wireframe/no-edge)での取捨も描画カテゴリ(`ShaderDrawCategory`: `kAlways`/`kSurfaceFill`/`kSurfaceEdge`)で判定される。
+各シェーダーの性質はID自体には持たせず、`ShaderRegistry`(`include/igesio/graphics/shader_registry.h`)が保持する`ShaderInfo`(名前・`ShaderCode`・光源使用フラグ・描画カテゴリ・要求する最低のOpenGLバージョン)をメタ情報として参照する。`UsesLighting()`/`IsSurfaceFill()`/`HasSpecificShaderCode()`/`ToString()`はいずれもこのメタ情報を引くヘルパーである。表示モード(shaded/wireframe/no-edge)での取捨も描画カテゴリ(`ShaderDrawCategory`: `kAlways`/`kSurfaceFill`/`kSurfaceEdge`)で判定される。
 
 ## 4. 描画フロー
 
@@ -213,6 +215,7 @@ const auto my_shader_id = igesio::graphics::ShaderRegistry::Register(std::move(i
 
 - 組み込みシェーダーの差し替えはできない(組み込み名への再登録は`std::invalid_argument`)。
 - レンダラの`Initialize()`後の登録も有効である(次の`Draw()`冒頭で遅延コンパイルされる)。ただしコンパイル失敗はその`Draw()`内で`ImplementationError`になるため、登録内容の誤りは描画時に顕在化する。
+- OpenGL 4.2以降の機能(GLSL 4.20以降の構文を含む)を使うシェーダーは、`ShaderInfo::min_gl_version`に要求するバージョンを指定する。コンテキストのバージョンが満たないレンダラでの扱いは§9を参照。
 - ユーザーシェーダーでも`#include "glsl/..."`による組み込みスニペットの参照や、`"glsl/..."`のパス参照による組み込みステージの流用が可能である（埋め込み済みのソースから展開される）。ただし、スニペットの内容は安定APIではない。
 
 ### シェーダーの差し替え (レンダラ単位)
@@ -233,6 +236,7 @@ renderer.ClearShaderOverride(igesio::graphics::ShaderId::kGeneralSurface);
 - 設定時に検査し、`base`と`shader`が同一、いずれかが未登録、`shader`がコードを持たない、またはカテゴリ（`ShaderDrawCategory`）が一致しない場合は`std::invalid_argument`を送出する。差し替え先のプログラムが描画時に存在しない場合は`ImplementationError`になる。
 - 差し替え先は、元と同じ頂点属性とオブジェクト毎のuniform（`model`/`mainColor`/材質等）を受け取るようにすること。組み込みの頂点/TCS/TESをパス参照で流用し、フラグメントだけを独自にするのが基本形である。
 - 光源uniformの要否は差し替え先の`uses_lighting`で、表示モードでの取捨は元の`base`のカテゴリで判定する。
+- 差し替え先がそのレンダラのコンテキストで使用できない場合(`IsShaderAvailable`が`false`)は、差し替えずに元のシェーダーで描画する。この場合、`setup`は呼ばれない(§9を参照)。
 - `setup`は、共通uniform（と光源）の設定直後、各オブジェクトの`Draw`の前に、描画スレッドから1フレーム1回（差し替えた描画グループごとに）呼ばれる。第2引数は差し替え先のプログラムIDである。
 
 ### ユニフォーム契約
@@ -245,6 +249,11 @@ renderer.ClearShaderOverride(igesio::graphics::ShaderId::kGeneralSurface);
 シェーダーの差し替えで`setup`を与えた場合は、上記の設定後に`setup`が差し替え先固有のuniformを設定する。
 
 `model`(`mat4`)や`mainColor`(`vec4`)等のオブジェクト毎のuniformは、各描画クラスの`Draw`実装(`EntityGraphics<T>`では`ApplyRenderState()`)が設定する責務を持つ。
+
+テクスチャユニットは次のように使い分ける。
+
+- ユニット0: 面のテクスチャ(`textureSampler`)が使用する。
+- ユニット`kFirstBufferTextureUnit`(1)以降: バッファテクスチャ(`samplerBuffer`)に割り当てる。描画クラスは、バッファテクスチャをバインドした後に、アクティブなテクスチャユニットを0番に戻す。
 
 ## 7. CPU離散化方式とGPUパラメトリック方式
 
@@ -262,7 +271,7 @@ renderer.ClearShaderOverride(igesio::graphics::ShaderId::kGeneralSurface);
 
 ### GPUパラメトリック方式 (`CircularArcGraphics`, `RationalBSplineCurveGraphics` 等)
 
-- エンティティのパラメータ (中心座標・半径・角度範囲、制御点・ノットベクトル等) をuniform変数またはSSBOでGPUに渡す。
+- エンティティのパラメータ (中心座標・半径・角度範囲、制御点・ノットベクトル等) をuniform変数またはバッファテクスチャでGPUに渡す。
 - GPUのテッセレーションシェーダーで曲線・曲面を生成する。
 - `use_entity_transform_ = true` を指定して `world_transform_` にエンティティの変換行列を含める。
 
@@ -288,3 +297,17 @@ renderer.ClearShaderOverride(igesio::graphics::ShaderId::kGeneralSurface);
 選択や色は非GUI層が保持・操作でき、外部がツリーや選択を書き換えても次フレームの描画へ自動反映される。
 選択ハイライトの優先順位は「選択 > 最近接オーバーライド > エンティティ固有色」である。ロック(`lock.selectable=false`)されたサブツリーの要素は、対話選択経路(`Scene::TrySelectWithLock`)で拒否される(`SelectionSet::Select`自体は純粋なまま)。
 
+## 9. OpenGLのバージョンと任意機能
+
+描画システムが要求する最低のバージョンは`kMinGLVersion`(OpenGL 4.1、coreプロファイル)である。macOSのOpenGLは4.1までの対応であるため、4.2以降の機能は必須にせず、コンテキストが対応する場合にのみ使える任意機能として扱う。機能の有無はOSの種類ではなく、コンテキストの能力で判定する。
+
+- `IOpenGL::ContextVersion()`: コンテキストのバージョン(`GLVersion`)を返す。
+- `IOpenGL::GL43()`: OpenGL 4.2〜4.3で追加された関数のインターフェース(`IOpenGL43`; `DispatchCompute`/`GLMemoryBarrier`)を返す。コンテキストがOpenGL 4.3未満の場合は`nullptr`を返すため、コンピュートシェーダー等を使う処理は戻り値を確認してから行う。
+- `ShaderInfo::min_gl_version`: シェーダーが要求する最低のバージョン(既定は`kMinGLVersion`)。コンテキストのバージョンが満たないレンダラでは、そのシェーダーはコンパイルされず、それを使う描画も行われない(例外にはならない)。
+- `EntityRenderer::IsShaderAvailable(id)`: 指定のシェーダーがそのレンダラのコンテキストで使用できるかを返す。OpenGL 4.3以降を要求する機能が、その環境で表示できるかの確認に用いる。
+
+いずれもOpenGLの関数を呼ばないため、コンテキストがカレントでない段階でも使用できる。
+
+コンテキストはアプリケーションが作成する。ドライバによっては要求したバージョンちょうどのコンテキストを返すため、OpenGL 4.3以降の任意機能を使う場合は、新しいバージョンから順に要求し、最初に作成できたコンテキストを使う(`examples/gui/gl_context.h`を参照)。
+
+NURBS曲線・曲面のノットベクトルと制御点は、バッファテクスチャ(`BufferTexture`)でシェーダーに渡す。テクセル数が`IOpenGL::MaxTextureBufferSize()`を超えるエンティティは描画されない。

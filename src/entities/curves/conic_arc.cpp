@@ -529,7 +529,7 @@ ConicArc::TryGetParabolaDerivatives(const double t, const unsigned int n) const 
 
     if (!i_num::IsApproxZero(A) && !i_num::IsApproxZero(E)) {   // Y = k * X^2
         double x_coef = (xs < xe) ? 1.0 : -1.0;
-        for (unsigned int k = 0; k < n; ++k) {
+        for (unsigned int k = 0; k <= n; ++k) {
             if (k == 0) {
                 result[k] = Vector3d{x_coef*t, -(A/E)*t*t, z_t};
             } else if (k == 1) {
@@ -541,7 +541,7 @@ ConicArc::TryGetParabolaDerivatives(const double t, const unsigned int n) const 
         }
     } else if (!i_num::IsApproxZero(C) && !i_num::IsApproxZero(D)) {   // X = k * Y^2
         double y_coef = (ys < ye) ? 1.0 : -1.0;
-        for (unsigned int k = 0; k < n; ++k) {
+        for (unsigned int k = 0; k <= n; ++k) {
             if (k == 0) {
                 result[k] = Vector3d{-(C/D)*t*t, y_coef*t, z_t};
             } else if (k == 1) {
@@ -582,7 +582,7 @@ ConicArc::TryGetHyperbolaDerivatives(const double t, const unsigned int n) const
         double a = std::sqrt(-F / A), b = std::sqrt(F / C);
         double sgn = (ys < ye) ? 1.0 : -1.0;
 
-        for (unsigned int k = 0; k < n; ++k) {
+        for (unsigned int k = 0; k <= n; ++k) {
             if (k == 0) {
                 result[k] = Vector3d{a / std::cos(t), sgn * b * std::tan(t), z_t};
             } else if (k == 1) {
@@ -597,7 +597,7 @@ ConicArc::TryGetHyperbolaDerivatives(const double t, const unsigned int n) const
         double a = std::sqrt(F / A), b = std::sqrt(-F / C);
         double sgn = (xs < xe) ? 1.0 : -1.0;
 
-        for (unsigned int k = 0; k < n; ++k) {
+        for (unsigned int k = 0; k <= n; ++k) {
             if (k == 0) {
                 result[k] = Vector3d{sgn * a * std::tan(t), b / std::cos(t), z_t};
             } else if (k == 1) {

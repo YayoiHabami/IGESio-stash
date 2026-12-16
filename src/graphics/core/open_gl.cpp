@@ -463,6 +463,9 @@ class OpenGL : public IOpenGL, public IOpenGL43 {
                     gl::Enum format, gl::Enum type, void *data) override {
         ctx_.ReadPixels(x, y, width, height, format, type, data);
     }
+    void PixelStorei(gl::Enum pname, gl::Int param) override {
+        ctx_.PixelStorei(pname, param);
+    }
     gl::Enum GetError() override { return ctx_.GetError(); }
 
 

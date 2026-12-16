@@ -11,8 +11,9 @@
  *       - 正常系 (退化): 形状リビジョンのバンプ有無
  *         (frames/axis_sizeはバンプ、色・点径はバンプしない)
  *
- * TODO: 描画クラス (CoordinateFrameGroupGraphics) はGL文脈を要するため本テストの
- *       対象外 (GUI/手動検証で確認)。
+ * @note 描画クラス (CoordinateFrameGroupGraphics) は実際のOpenGLコンテキストを
+ *       要するため、tests/graphics_gl/test_inspection_render_context.cppで
+ *       検証する。
  */
 #include <gtest/gtest.h>
 

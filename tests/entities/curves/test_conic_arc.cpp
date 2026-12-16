@@ -1,13 +1,13 @@
 /**
  * @file entities/curves/test_conic_arc.cpp
- * @brief ConicArc (Type 104) のファクトリ関数のテスト
+ * @brief ConicArc (Type 104) のファクトリ関数と、点/導関数の評価のテスト
  * @author Yayoi Habami
  * @date 2026-06-05
  * @copyright 2026 Yayoi Habami
  * @note 対象: MakeConicArc / MakeEllipticArc / MakeEllipse /
  *       MakeParabolicArc / MakeHyperbolicArc
- * @note TODO: ConicArcエンティティ本体 (コンストラクタ・ICurve実装) の
- *       テストは未整備
+ * @note 対象: 放物線弧と双曲線弧の`TryGetPointAt` / `TryGetDerivatives`
+ * @note TODO: ConicArcのコンストラクタと、楕円弧のICurve実装のテストは未整備
  * @note TODO: MakeConicArcのエラーケース (曲線種別の判別不能) は、現実装の
  *       CalculateConicTypeが全実数係数に対して値を返すため到達不能であり未作成
  */
@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "igesio/common/errors.h"
@@ -34,6 +35,18 @@ constexpr double kPi = igesio::kPi;
 /// @brief 浮動小数点比較の許容誤差
 constexpr double kTol = 1e-9;
 
+/// @brief 有限差分で導関数を近似する際の、パラメータの刻み幅
+constexpr double kDifferenceStep = 1e-5;
+/// @brief 解析的な導関数と、中心差分による近似との差の許容値
+/// @note 中心差分の打ち切り誤差 (刻み幅の2乗に比例) を見込んだ値
+constexpr double kDifferenceTol = 1e-6;
+/// @brief パラメータ範囲の外側とみなす、範囲の端からの距離
+/// @note 範囲の判定に使われる許容誤差 (kGeometryTolerance = 1e-9) より
+///       十分に大きい値
+constexpr double kOutsideMargin = 1e-6;
+/// @brief 点と導関数の検証に使う弧の、定義座標系におけるz座標
+constexpr double kZt = 0.25;
+
 /// @brief 点の2次曲線への代入残差を計算する
 /// @param coeffs 2次方程式の係数 {A, B, C, D, E, F}
 /// @param p 評価する点 (x, y, z_t); z成分は使用しない
@@ -43,6 +56,72 @@ double ConicResidual(const std::array<double, 6>& coeffs, const Vector3d& p) {
     return A * p.x() * p.x() + B * p.x() * p.y() + C * p.y() * p.y()
             + D * p.x() + E * p.y() + F;
 }
+
+/// @brief 点と導関数の評価を検証する弧
+struct ArcCase {
+    /// @brief テスト名に使う名前
+    const char* name;
+    /// @brief 弧を作成する関数
+    std::shared_ptr<i_ent::ConicArc> (*make)();
+};
+
+/// @brief +X方向に開く放物線弧を作成する
+/// @return y^2 = 2x (焦点距離0.5) の、y座標が-1.0〜2.0の部分. 頂点を含む
+std::shared_ptr<i_ent::ConicArc> MakeParabolaAlongX() {
+    return i_ent::MakeParabolicArc(0.5, -1.0, 2.0, ConicAxis::kX, kZt);
+}
+
+/// @brief +Y方向に開く放物線弧を作成する
+/// @return x^2 = 4y (焦点距離1.0) の、x座標が-2.0〜1.0の部分. 頂点を含む
+std::shared_ptr<i_ent::ConicArc> MakeParabolaAlongY() {
+    return i_ent::MakeParabolicArc(1.0, -2.0, 1.0, ConicAxis::kY, kZt);
+}
+
+/// @brief -X方向に開く放物線弧を作成する
+/// @return y^2 = -2x (焦点距離-0.5) の、y座標が1.0〜2.0の部分
+std::shared_ptr<i_ent::ConicArc> MakeParabolaOpeningNegativeX() {
+    return i_ent::MakeParabolicArc(-0.5, 1.0, 2.0, ConicAxis::kX, kZt);
+}
+
+/// @brief 始点のy座標が終点より大きい放物線弧を作成する
+/// @return y^2 = 2x の、y座標が2.0の点から-1.0の点に向かう部分
+std::shared_ptr<i_ent::ConicArc> MakeReversedParabola() {
+    return i_ent::MakeParabolicArc(0.5, 2.0, -1.0, ConicAxis::kX, kZt);
+}
+
+/// @brief 横断軸がX軸の双曲線弧を作成する
+/// @return x^2/4 - y^2 = 1 の+X側の枝の、パラメータが-0.5〜1.0 radの部分.
+///         頂点 (2, 0) を含む
+std::shared_ptr<i_ent::ConicArc> MakeHyperbolaAlongX() {
+    return i_ent::MakeHyperbolicArc(2.0, 1.0, -0.5, 1.0, ConicAxis::kX, kZt);
+}
+
+/// @brief 横断軸がY軸の双曲線弧を作成する
+/// @return y^2/4 - x^2 = 1 の+Y側の枝の、パラメータが-0.8〜0.6 radの部分.
+///         頂点 (0, 2) を含む
+std::shared_ptr<i_ent::ConicArc> MakeHyperbolaAlongY() {
+    return i_ent::MakeHyperbolicArc(1.0, 2.0, -0.8, 0.6, ConicAxis::kY, kZt);
+}
+
+/// @brief 始点のパラメータが終点より大きい双曲線弧を作成する
+/// @return x^2/4 - y^2 = 1 の+X側の枝の、パラメータが1.0 radの点から
+///         -0.5 radの点に向かう部分
+std::shared_ptr<i_ent::ConicArc> MakeReversedHyperbola() {
+    return i_ent::MakeHyperbolicArc(2.0, 1.0, 1.0, -0.5, ConicAxis::kX, kZt);
+}
+
+/// @brief 弧のパラメータ範囲の内側から、検証に使うパラメータを取得する
+/// @param arc 対象の弧
+/// @return 範囲を4等分する3つのパラメータ (昇順)
+std::array<double, 3> InteriorParameters(const i_ent::ConicArc& arc) {
+    const auto range = arc.GetParameterRange();
+    const double length = range[1] - range[0];
+    return {range[0] + 0.25 * length, range[0] + 0.5 * length,
+            range[0] + 0.75 * length};
+}
+
+/// @brief 放物線弧と双曲線弧ごとに、点と導関数の評価を検証するフィクスチャ
+class ConicArcEvaluationTest : public ::testing::TestWithParam<ArcCase> {};
 
 }  // namespace
 
@@ -355,4 +434,259 @@ TEST(ConicArcFactoryTest,
     EXPECT_THROW(i_ent::MakeHyperbolicArc(2.0, 1.0, 0.5, 0.5 + 1e-10),
                  igesio::EntityValueError);
     EXPECT_NO_THROW(i_ent::MakeHyperbolicArc(2.0, 1.0, 0.5, 0.5 + 1e-8));
+}
+
+
+
+/**
+ * ICurve実装: 放物線弧と双曲線弧に共通する性質
+ */
+
+// 範囲の両端の点は、格納されている始点と終点に一致する
+TEST_P(ConicArcEvaluationTest, TryGetPointAt_RangeEnds) {
+    const auto arc = GetParam().make();
+    const auto range = arc->GetParameterRange();
+
+    const auto start = arc->TryGetPointAt(range[0]);
+    const auto end = arc->TryGetPointAt(range[1]);
+
+    ASSERT_TRUE(start.has_value());
+    ASSERT_TRUE(end.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(*start, arc->ConicStartPoint(), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(*end, arc->ConicTerminatePoint(), kTol));
+}
+
+// 範囲の内側の点は、2次曲線の方程式を満たし、z座標がz_tになる
+TEST_P(ConicArcEvaluationTest, TryGetPointAt_InteriorPointsLieOnConic) {
+    const auto arc = GetParam().make();
+
+    for (const double t : InteriorParameters(*arc)) {
+        const auto point = arc->TryGetPointAt(t);
+
+        ASSERT_TRUE(point.has_value()) << "t=" << t;
+        EXPECT_NEAR(ConicResidual(arc->ConicCoefficients(), *point), 0.0, kTol)
+                << "t=" << t;
+        EXPECT_NEAR(point->z(), kZt, kTol) << "t=" << t;
+    }
+}
+
+// 1階と2階の導関数は、点と1階導関数の中心差分に一致する
+TEST_P(ConicArcEvaluationTest, TryGetDerivatives_MatchCentralDifferences) {
+    const auto arc = GetParam().make();
+
+    for (const double t : InteriorParameters(*arc)) {
+        const auto at = arc->TryGetDerivatives(t, 2);
+        const auto ahead = arc->TryGetDerivatives(t + kDifferenceStep, 1);
+        const auto behind = arc->TryGetDerivatives(t - kDifferenceStep, 1);
+
+        ASSERT_TRUE(at.has_value()) << "t=" << t;
+        ASSERT_TRUE(ahead.has_value()) << "t=" << t;
+        ASSERT_TRUE(behind.has_value()) << "t=" << t;
+        const Vector3d first =
+                ((*ahead)[0] - (*behind)[0]) / (2.0 * kDifferenceStep);
+        const Vector3d second =
+                ((*ahead)[1] - (*behind)[1]) / (2.0 * kDifferenceStep);
+        EXPECT_TRUE(i_num::IsApproxEqual((*at)[1], first, kDifferenceTol))
+                << "t=" << t;
+        EXPECT_TRUE(i_num::IsApproxEqual((*at)[2], second, kDifferenceTol))
+                << "t=" << t;
+    }
+}
+
+// 範囲の端のすぐ外側では値が得られず、端では得られる
+TEST_P(ConicArcEvaluationTest, TryGetPointAt_OutOfRange) {
+    const auto arc = GetParam().make();
+    const auto range = arc->GetParameterRange();
+
+    EXPECT_FALSE(arc->TryGetPointAt(range[0] - kOutsideMargin).has_value());
+    EXPECT_FALSE(arc->TryGetPointAt(range[1] + kOutsideMargin).has_value());
+    EXPECT_TRUE(arc->TryGetPointAt(range[0]).has_value());
+    EXPECT_TRUE(arc->TryGetPointAt(range[1]).has_value());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        ConicArc, ConicArcEvaluationTest,
+        ::testing::Values(
+                // 放物線 (対称軸がX軸): 頂点を含む
+                ArcCase{"ParabolaAlongX", &MakeParabolaAlongX},
+                // 放物線 (対称軸がY軸): 頂点を含む
+                ArcCase{"ParabolaAlongY", &MakeParabolaAlongY},
+                // 放物線: 焦点距離が負で、-X方向に開く
+                ArcCase{"ParabolaOpeningNegativeX",
+                        &MakeParabolaOpeningNegativeX},
+                // 放物線: 始点のパラメータが終点より大きい
+                ArcCase{"ReversedParabola", &MakeReversedParabola},
+                // 双曲線 (横断軸がX軸): 頂点を含む
+                ArcCase{"HyperbolaAlongX", &MakeHyperbolaAlongX},
+                // 双曲線 (横断軸がY軸): 頂点を含む
+                ArcCase{"HyperbolaAlongY", &MakeHyperbolaAlongY},
+                // 双曲線: 始点のパラメータが終点より大きい
+                ArcCase{"ReversedHyperbola", &MakeReversedHyperbola}),
+        [](const ::testing::TestParamInfo<ArcCase>& info) {
+            return std::string(info.param.name);
+        });
+
+
+
+/**
+ * ICurve実装: 放物線弧の点と導関数
+ */
+
+// 代表値 (対称軸がX軸): C(t) = (t^2/(4p), t) と、その2階までの導関数になる
+TEST(ConicArcParabolaTest, TryGetDerivatives_AxisX) {
+    // y^2 = 2x (p=0.5) では C(t) = (t^2/2, t)
+    const auto arc = MakeParabolaAlongX();
+    const double t = 1.5;
+
+    const auto derivatives = arc->TryGetDerivatives(t, 2);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(t * t / 2.0, t, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1], Vector3d(t, 1.0, 0.0), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[2], Vector3d(1.0, 0.0, 0.0), kTol));
+}
+
+// 代表値 (対称軸がY軸): C(t) = (t, t^2/(4p)) と、その2階までの導関数になる
+TEST(ConicArcParabolaTest, TryGetDerivatives_AxisY) {
+    // x^2 = 4y (p=1) では C(t) = (t, t^2/4)
+    const auto arc = MakeParabolaAlongY();
+    const double t = -1.2;
+
+    const auto derivatives = arc->TryGetDerivatives(t, 2);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(t, t * t / 4.0, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1], Vector3d(1.0, t / 2.0, 0.0), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[2], Vector3d(0.0, 0.5, 0.0), kTol));
+}
+
+// 境界値: 0階だけを要求した場合も、曲線上の点が得られる
+TEST(ConicArcParabolaTest, TryGetDerivatives_ZerothOrderOnly) {
+    const auto arc = MakeParabolaAlongX();
+    const double t = 1.5;
+
+    const auto derivatives = arc->TryGetDerivatives(t, 0);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(t * t / 2.0, t, kZt), kTol));
+}
+
+// 境界値: 3階の導関数はゼロになり、2階までの値は変わらない
+TEST(ConicArcParabolaTest, TryGetDerivatives_ThirdOrderIsZero) {
+    const auto arc = MakeParabolaAlongX();
+
+    const auto derivatives = arc->TryGetDerivatives(1.5, 3);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[2], Vector3d(1.0, 0.0, 0.0), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[3], Vector3d(0.0, 0.0, 0.0), kTol));
+}
+
+// 退化: 頂点 (t=0) では点が原点になり、接線が対称軸に垂直になる
+TEST(ConicArcParabolaTest, TryGetDerivatives_Vertex) {
+    const auto arc = MakeParabolaAlongX();
+
+    const auto derivatives = arc->TryGetDerivatives(0.0, 1);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(0.0, 0.0, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1], Vector3d(0.0, 1.0, 0.0), kTol));
+}
+
+
+
+/**
+ * ICurve実装: 双曲線弧の点と導関数
+ */
+
+// 代表値 (横断軸がX軸): C(t) = (a*sec(t), b*tan(t)) と、その2階までの導関数になる
+TEST(ConicArcHyperbolaTest, TryGetDerivatives_AxisX) {
+    // x^2/4 - y^2 = 1 (a=2, b=1)
+    const auto arc = MakeHyperbolaAlongX();
+    const double t = 0.6;
+    const double sec_t = 1.0 / std::cos(t);
+    const double tan_t = std::tan(t);
+
+    const auto derivatives = arc->TryGetDerivatives(t, 2);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(2.0 * sec_t, tan_t, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1],
+            Vector3d(2.0 * sec_t * tan_t, sec_t * sec_t, 0.0), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[2],
+            Vector3d(2.0 * sec_t * (sec_t * sec_t + tan_t * tan_t),
+                     2.0 * sec_t * sec_t * tan_t, 0.0),
+            kTol));
+}
+
+// 代表値 (横断軸がY軸): C(t) = (a*tan(t), b*sec(t)) と、その2階までの導関数になる
+TEST(ConicArcHyperbolaTest, TryGetDerivatives_AxisY) {
+    // y^2/4 - x^2 = 1 (a=1, b=2)
+    const auto arc = MakeHyperbolaAlongY();
+    const double t = -0.4;
+    const double sec_t = 1.0 / std::cos(t);
+    const double tan_t = std::tan(t);
+
+    const auto derivatives = arc->TryGetDerivatives(t, 2);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(tan_t, 2.0 * sec_t, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1],
+            Vector3d(sec_t * sec_t, 2.0 * sec_t * tan_t, 0.0), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[2],
+            Vector3d(2.0 * sec_t * sec_t * tan_t,
+                     2.0 * sec_t * (sec_t * sec_t + tan_t * tan_t), 0.0),
+            kTol));
+}
+
+// 境界値: 0階だけを要求した場合も、曲線上の点が得られる
+TEST(ConicArcHyperbolaTest, TryGetDerivatives_ZerothOrderOnly) {
+    const auto arc = MakeHyperbolaAlongX();
+    const double t = 0.6;
+
+    const auto derivatives = arc->TryGetDerivatives(t, 0);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0],
+            Vector3d(2.0 / std::cos(t), std::tan(t), kZt), kTol));
+}
+
+// 退化: 頂点 (t=0) では点が (a, 0) になり、接線が横断軸に垂直になる
+TEST(ConicArcHyperbolaTest, TryGetDerivatives_Vertex) {
+    const auto arc = MakeHyperbolaAlongX();
+
+    const auto derivatives = arc->TryGetDerivatives(0.0, 1);
+
+    ASSERT_TRUE(derivatives.has_value());
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[0], Vector3d(2.0, 0.0, kZt), kTol));
+    EXPECT_TRUE(i_num::IsApproxEqual(
+            (*derivatives)[1], Vector3d(0.0, 1.0, 0.0), kTol));
+}
+
+// エラー+境界精度: 3階以上は未実装として例外になり、2階までは値が得られる
+TEST(ConicArcHyperbolaTest,
+     TryGetDerivatives_ThrowsNotImplementedErrorWhenOrderExceedsTwo) {
+    const auto arc = MakeHyperbolaAlongX();
+
+    EXPECT_THROW(arc->TryGetDerivatives(0.6, 3), igesio::NotImplementedError);
+    EXPECT_NO_THROW(arc->TryGetDerivatives(0.6, 2));
 }

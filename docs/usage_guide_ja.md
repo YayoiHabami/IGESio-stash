@@ -289,7 +289,7 @@ sel.Clear();
 
 ### 9. レンダラのセットアップ
 
-描画システムはCMakeオプション`IGESIO_ENABLE_GRAPHICS`で有効化し、OpenGL 4.3以上のcoreプロファイルコンテキストを要求する（macOSは対象外）。
+描画システムはCMakeオプション`IGESIO_ENABLE_GRAPHICS`で有効化し、OpenGL 4.1以上のcoreプロファイルコンテキストを要求する。OpenGL 4.3以降を必要とする機能（コンピュートシェーダーなど）は、コンテキストが対応する場合にのみ使える任意機能である（[描画システム概要](./graphics/overview.md)の§9を参照）。
 
 `EntityRenderer`のセットアップ手順は次の通りである。
 
@@ -301,7 +301,7 @@ sel.Clear();
 igesio::graphics::EntityRenderer renderer(nullptr, width, height);
 
 // 2. コンテキストをカレント化した後にGLバックエンドを設定する
-//    (GLFW環境の例。CreateGLBackendはGL 4.3未満でImplementationErrorを送出)
+//    (GLFW環境の例。CreateGLBackendはGL 4.1未満でImplementationErrorを送出)
 renderer.SetGLBackend(igesio::graphics::CreateGLBackend(
         reinterpret_cast<igesio::graphics::GLProcLoader>(glfwGetProcAddress)));
 

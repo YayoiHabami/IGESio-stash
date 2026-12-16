@@ -1050,7 +1050,15 @@ i_graph::Texture EntityRenderer::CaptureScreenshot() {
     if (gl_->CheckFramebufferStatus(gl::kFramebuffer) == gl::kFramebufferComplete) {
         Draw();
         pixels.resize(width * height * 3);  // RGB形式
+
+        // 既定では行の先頭が4バイト境界にそろえられ、幅が4の倍数でない場合に
+        // 行末に余白が入る. 画素を隙間なく受け取るため、読み出しの間だけ
+        // 1バイト境界にする
+        gl::Int prev_pack_alignment = gl::kDefaultPixelAlignment;
+        gl_->GetIntegerv(gl::kPackAlignment, &prev_pack_alignment);
+        gl_->PixelStorei(gl::kPackAlignment, 1);
         gl_->ReadPixels(0, 0, width, height, gl::kRgb, gl::kUnsignedByte, pixels.data());
+        gl_->PixelStorei(gl::kPackAlignment, prev_pack_alignment);
     }
 
     // FBOを0固定ではなく、呼び出し前にバインドされていた状態へ復元する

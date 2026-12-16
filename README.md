@@ -144,7 +144,7 @@ This library has been built and tested on the following environments:
 > - **Other Linux environments**: Should work on similar environments (Linux distributions with GCC and CMake available), though not explicitly tested
 > - **Compilers**: Verified to work with GCC, Clang, and MSVC (Windows)
 
-> *1: The graphics module requires an OpenGL 4.3 (core profile) context or later, but macOS only supports up to OpenGL 4.1, so the graphics functions are not available there (initialization fails with an error). All non-graphics features work without limitation.
+> *1: The graphics module requires an OpenGL 4.1 (core profile) context or later. macOS only supports up to OpenGL 4.1, so the optional features that require OpenGL 4.3 or later (such as compute shaders) are not available there. Rendering on macOS has not been verified yet.
 
 ### Environment Setup
 

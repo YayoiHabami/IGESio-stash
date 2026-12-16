@@ -119,6 +119,103 @@ jobs:
       working-directory: build
       run: ctest -C Release --output-on-failure
 
+  # The rendering tests need a real OpenGL context, so they run in a separate
+  # job that enables the graphics module and the extensions.
+  graphics:
+    runs-on: ${{ matrix.os }}
+    # The macOS leg does not block the workflow until it is known which OpenGL
+    # context the runner provides.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Install dependencies (Ubuntu)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ninja-build xorg-dev libgl1-mesa-dev \
+          libgl1-mesa-dri xvfb
+
+    - name: Install dependencies (macOS)
+      if: runner.os == 'macOS'
+      run: brew install ninja
+
+    - name: Configure CMake
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          GENERATOR=(-A x64)
+        else
+          GENERATOR=(-G Ninja -DCMAKE_BUILD_TYPE=Release)
+        fi
+        cmake -B build "${GENERATOR[@]}" \
+          -DIGESIO_BUILD_TESTING=ON \
+          -DIGESIO_ENABLE_GRAPHICS=ON \
+          -DIGESIO_ENABLE_ALL_EXTENSIONS=ON
+
+    - name: Build
+      run: cmake --build build --config Release --parallel 4
+
+    - name: Test
+      working-directory: build
+      run: ctest -C Release --output-on-failure -E test_graphics_gl
+
+    # Mesa's software renderer provides an OpenGL 4.5 context under Xvfb, so
+    # failing to create a context is an error on Ubuntu.
+    - name: Test with an OpenGL context (Ubuntu)
+      if: runner.os == 'Linux'
+      working-directory: build
+      env:
+        IGESIO_REQUIRE_GL_CONTEXT: 1
+        IGESIO_GL_TEST_OUTPUT_DIR: ${{ runner.temp }}/gl_test_output/latest
+      run: |
+        mkdir -p "$IGESIO_GL_TEST_OUTPUT_DIR"
+        xvfb-run -a -s "-screen 0 1280x1024x24" \
+          ctest -R test_graphics_gl --verbose
+
+    # Mesa returns its highest version whichever version is requested. Cap it
+    # at 4.1 so that the code paths for a context without OpenGL 4.3 also run.
+    - name: Test with an OpenGL 4.1 context (Ubuntu)
+      if: runner.os == 'Linux'
+      working-directory: build
+      env:
+        IGESIO_REQUIRE_GL_CONTEXT: 1
+        IGESIO_GL_TEST_OUTPUT_DIR: ${{ runner.temp }}/gl_test_output/gl41
+        MESA_GL_VERSION_OVERRIDE: "4.1"
+        MESA_GLSL_VERSION_OVERRIDE: "410"
+      run: |
+        mkdir -p "$IGESIO_GL_TEST_OUTPUT_DIR"
+        xvfb-run -a -s "-screen 0 1280x1024x24" \
+          ctest -R test_graphics_gl --verbose
+
+    # The Windows runner has no OpenGL 4.1 driver, and the macOS runner may
+    # only have a software renderer. The tests are skipped when no context can
+    # be created; the log shows the context that was actually used.
+    - name: Test with an OpenGL context (Windows, macOS)
+      if: runner.os != 'Linux'
+      shell: bash
+      working-directory: build
+      env:
+        IGESIO_GL_TEST_OUTPUT_DIR: ${{ runner.temp }}/gl_test_output
+      run: |
+        mkdir -p "$IGESIO_GL_TEST_OUTPUT_DIR"
+        ctest -C Release -R test_graphics_gl --verbose
+
+    - name: Upload images of failed rendering tests
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: gl-test-output-${{ matrix.os }}
+        path: ${{ runner.temp }}/gl_test_output
+        if-no-files-found: ignore
+
   # The tutorials are a standalone project pinned to a release tag; build them
   # against the checked-out sources so that API changes that break them are
   # detected.
