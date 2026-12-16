@@ -10,6 +10,8 @@
  *       - 正常系 (代表値): 長さ指定と配列からの構築、添字の読み書き、
  *         初期化子リストの重複キーは後勝ち、`Set`は位置を保って上書き、
  *         `Merge`は重ねる側が勝ち新規軸は末尾、`==`は順序を無視
+ *       - 正常系 (戻り値の型): `Values`/`Entries`は左辺値からは参照、
+ *         一時オブジェクトからは値で返す (範囲forでの参照切れの防止)
  *       - 正常系 (境界値・退化): 既定構築の空、`{}`からの構築、長さ0同士の一致
  *       - 異常系: 未指定の軸で`At`が`std::out_of_range`、長さの異なる`Lerp`が
  *         `std::invalid_argument`
@@ -23,6 +25,8 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "igesio/extensions/machines/machine/axis_values.h"
@@ -71,6 +75,16 @@ TEST(AxisValuesTest, JointVector_ExplicitFromVectorKeepsOrder) {
         EXPECT_DOUBLE_EQ(q[i], raw[i]);
         EXPECT_DOUBLE_EQ(q.Values()[i], raw[i]);
     }
+}
+
+TEST(AxisValuesTest, JointVector_ValuesOfTemporaryIsReturnedByValue) {
+    // 一時オブジェクトから参照を返すと、範囲forで破棄済みの配列を読むことになる
+    static_assert(std::is_same_v<
+            decltype(std::declval<const mc::JointVector&>().Values()),
+            const std::vector<double>&>);
+    static_assert(std::is_same_v<
+            decltype(std::declval<mc::JointVector>().Values()),
+            std::vector<double>>);
 }
 
 TEST(AxisValuesTest, JointVector_IndexIsWritable) {
@@ -168,6 +182,16 @@ TEST(AxisValuesTest, NcValues_SetOverwritesInPlace) {
     EXPECT_EQ(nc.Size(), 4u);
     EXPECT_EQ(Names(nc), (std::vector<std::string>{"X", "Y", "Z", "A"}));
     EXPECT_DOUBLE_EQ(nc.Entries().back().value, 4.0);
+}
+
+TEST(AxisValuesTest, NcValues_EntriesOfTemporaryIsReturnedByValue) {
+    // `JointVector_ValuesOfTemporaryIsReturnedByValue`と同じ理由で値を返す
+    static_assert(std::is_same_v<
+            decltype(std::declval<const mc::NcValues&>().Entries()),
+            const std::vector<mc::NcEntry>&>);
+    static_assert(std::is_same_v<
+            decltype(std::declval<mc::NcValues>().Entries()),
+            std::vector<mc::NcEntry>>);
 }
 
 TEST(AxisValuesTest, NcValues_MergeOverlayWins) {

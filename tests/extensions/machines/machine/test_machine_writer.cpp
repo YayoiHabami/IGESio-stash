@@ -9,7 +9,8 @@
  *         警告0件であること、C++で組み立てた定義 (local_frame・回転付きframe・
  *         形状属性・spindle・詳細ペア) の往復
  *       - 正常系 (出力形式): [format]・[units]・[kinematics]の記載、単位の
- *         差し替え出力、raw_pathの保持と他ディレクトリへの相対化、暗黙baseの
+ *         差し替え出力、raw_pathの保持と他ディレクトリへの相対化 (ルートの
+ *         異なる出力先ではOSに依らず解決済みパスを保持)、暗黙baseの
  *         省略と明示baseの記載、簡易形/詳細形ペアの分離、[collision]の省略、
  *         [component.spindle]の有無と空テーブル、送り速度の毎秒→毎分の書き戻し
  *       - 正常系 (数値): 最短の往復桁数、単位ベクトル微小成分の0への丸め、
@@ -624,6 +625,13 @@ TEST(MachineWriterTest, Geometry_PathIsRelativizedWhenBaseDirDiffers) {
                          "file = \"../models/x.stl\""));
     // 相対化できない (別ドライブ) 場合は解決済みパスをそのまま書く
     EXPECT_TRUE(Contains(mc::WriteMachineDefinitionToString(definition, "D:/elsewhere"),
+                         "file = \"C:/machines/models/x.stl\""));
+}
+
+TEST(MachineWriterTest, Geometry_PathIsKeptWhenRootDiffersFromBaseDir) {
+    // ドライブ文字と先頭`/`のルートは異なるとみなし、OSに依らず相対化しない
+    const auto definition = WithStlGeometry("models/x.stl", 1.0);
+    EXPECT_TRUE(Contains(mc::WriteMachineDefinitionToString(definition, "/elsewhere"),
                          "file = \"C:/machines/models/x.stl\""));
 }
 

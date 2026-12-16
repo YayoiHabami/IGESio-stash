@@ -612,6 +612,11 @@ bool IsAbsolutePathString(const std::string& raw) {
            && std::isalpha(static_cast<unsigned char>(raw[0])) != 0;
 }
 
+std::string PathRootString(const std::string& path) {
+    if (!IsAbsolutePathString(path)) return std::string();
+    return path[0] == '/' ? std::string("/") : path.substr(0, 2);
+}
+
 void CheckFilePath(const std::string& raw, const std::string& context,
                    PathIssues& issues) {
     if (raw.find('\\') != std::string::npos) {

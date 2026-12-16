@@ -127,10 +127,11 @@ TEST(ForwardKinematicsTest, Fixture_ForwardOverloadsAgree) {
 
 TEST(ForwardKinematicsTest, Fixture_ZeroPoseIsIdentity) {
     const mc::MachineModel model = FixtureModel();
-    for (const double value : mc::InitialJoints(model).Values()) {
+    const mc::JointVector initial = mc::InitialJoints(model);
+    for (const double value : initial.Values()) {
         EXPECT_DOUBLE_EQ(value, 0.0);
     }
-    for (const Matrix4d& placement : mc::Forward(model, mc::InitialJoints(model))) {
+    for (const Matrix4d& placement : mc::Forward(model, initial)) {
         EXPECT_TRUE(placement.isIdentity(kTol));
     }
 }

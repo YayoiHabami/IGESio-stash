@@ -148,8 +148,10 @@ std::optional<LengthUnit> UnitFromScale(double scale);
 /// @param resolved 解決済みパス
 /// @param ctx TOML出力に関する設定
 /// @return 基準ディレクトリが読込時と同じであれば記載どおりの`raw`.
-///         異なれば解決済みパスを`base_dir`からの相対にし、相対化できなければ
-///         (ドライブが異なる等) そのままとする. 区切りは`/`に統一する
+///         異なれば解決済みパスを`base_dir`からの相対にし、ルート (ドライブ文字
+///         または先頭の`/`) が`base_dir`と異なる場合等、相対化できなければ
+///         そのままとする. 区切りは`/`に統一する
+/// @note ルートの判定は`PathRootString`による (OS非依存)
 std::string PathText(const std::string& raw, const std::filesystem::path& resolved,
                      const WriteContext& ctx);
 

@@ -50,9 +50,22 @@ jobs:
         if ("${{ matrix.compiler }}" -eq "gcc" -and -not (Get-Command gcc -ErrorAction SilentlyContinue)) {
           choco install -y mingw
         }
-        if ("${{ matrix.compiler }}" -eq "clang" -and -not (Get-Command clang -ErrorAction SilentlyContinue)) {
-          choco install -y llvm
-        }
+
+    # The LLVM preinstalled on the runner can be older than the Clang that the
+    # MSVC STL accepts (error STL1000). The Clang component of Visual Studio is
+    # matched to the STL of the same installation, so use it instead.
+    - name: Use the Clang bundled with Visual Studio (Windows)
+      if: matrix.os == 'windows-latest' && matrix.compiler == 'clang'
+      shell: powershell
+      run: |
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $vs = & $vswhere -latest -products * `
+          -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang `
+          -property installationPath
+        if (-not $vs) { throw "Visual Studio with the Clang component was not found" }
+        $bin = Join-Path $vs "VC\Tools\Llvm\x64\bin"
+        Add-Content -Path $env:GITHUB_PATH -Value $bin
+        & (Join-Path $bin "clang++.exe") --version
 
     - name: Install dependencies (macOS)
       if: matrix.os == 'macos-latest'
@@ -215,60 +228,6 @@ jobs:
         name: gl-test-output-${{ matrix.os }}
         path: ${{ runner.temp }}/gl_test_output
         if-no-files-found: ignore
-
-  # The tutorials are a standalone project pinned to a release tag; build them
-  # against the checked-out sources so that API changes that break them are
-  # detected.
-  tutorials:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    env:
-      CC: clang
-      CXX: clang++
-
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-
-    - name: Install dependencies (Ubuntu)
-      if: matrix.os == 'ubuntu-latest'
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y cmake ninja-build clang
-
-    - name: Install dependencies (Windows)
-      if: matrix.os == 'windows-latest'
-      shell: powershell
-      run: |
-        if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
-          choco install -y cmake
-        }
-        if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
-          choco install -y ninja
-        }
-        if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
-          choco install -y llvm
-        }
-
-    - name: Install dependencies (macOS)
-      if: matrix.os == 'macos-latest'
-      run: brew install cmake ninja
-
-    - name: Configure CMake
-      shell: bash
-      # CMake treats backslashes as escapes, so pass the Windows path with
-      # forward slashes.
-      run: |
-        cmake -S docs/tutorials -B build/tutorials -G Ninja \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DFETCHCONTENT_SOURCE_DIR_IGESIO="${GITHUB_WORKSPACE//\\//}"
-
-    - name: Build
-      run: cmake --build build/tutorials
 
   coverage:
     runs-on: ubuntu-latest

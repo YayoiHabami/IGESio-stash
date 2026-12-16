@@ -325,6 +325,13 @@ void CheckFilePath(const std::string& raw, const std::string& context,
 /// @brief パス文字列が絶対パスか (`CheckFilePath`と同じ判定)
 bool IsAbsolutePathString(const std::string& raw);
 
+/// @brief パス文字列からルート (ドライブ文字または先頭の`/`) を取り出す
+/// @param path パス文字列 (区切りは`/`)
+/// @return ドライブ文字があれば`"X:"`、先頭が`/`なら`"/"`、相対パスなら空文字列
+/// @note `IsAbsolutePathString`と同じ規則で判定する (OS非依存).
+///       ドライブ文字の大文字と小文字は区別する
+std::string PathRootString(const std::string& path);
+
 /// @brief `[[component.geometry]]`相当のテーブルを読む (仕様§4.8)
 /// @param geometry 形状テーブル
 /// @param context 読込箇所 (`"component[A].axis"`等)

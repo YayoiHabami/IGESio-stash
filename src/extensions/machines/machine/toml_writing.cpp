@@ -222,8 +222,15 @@ std::string PathText(const std::string& raw,
                      const WriteContext& ctx) {
     if (ctx.same_as_source && !raw.empty()) return raw;
     const std::filesystem::path source = resolved.lexically_normal();
+    const std::string source_text = utils::PathToGenericUtf8(source);
+    // `std::filesystem`はPOSIXでドライブ文字をルートとみなさないため,
+    // ルートの一致は読込時の絶対パスと同じ規則で調べ、異なれば相対化しない.
+    if (PathRootString(source_text)
+        != PathRootString(utils::PathToGenericUtf8(ctx.base_dir))) {
+        return source_text;
+    }
     const std::filesystem::path relative = source.lexically_relative(ctx.base_dir);
-    return utils::PathToGenericUtf8(relative.empty() ? source : relative);
+    return relative.empty() ? source_text : utils::PathToGenericUtf8(relative);
 }
 
 void PutFileSource(TomlValue& table,

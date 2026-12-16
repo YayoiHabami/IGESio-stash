@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace igesio::extensions::machines {
@@ -62,8 +63,14 @@ class JointVector {
     double operator[](const std::size_t axis_index) const {
         return values_[axis_index];
     }
-    /// @brief 全軸の変位量
-    const std::vector<double>& Values() const { return values_; }
+    /// @brief 全軸の変位量を取得する
+    /// @return 軸変位量 (`MachineModel::Axes()`の順) への参照
+    const std::vector<double>& Values() const& { return values_; }
+    /// @brief 一時オブジェクトから全軸の変位量を取り出す
+    /// @return 軸変位量 (`MachineModel::Axes()`の順). 内部の配列を移動して返す
+    /// @note `InitialJoints(model).Values()`を範囲forに渡す場合等に、破棄された
+    ///       一時オブジェクトの内部配列を参照しないよう値で返す
+    std::vector<double> Values() && { return std::move(values_); }
 
  private:
     /// @brief 軸変位量 (`MachineModel::Axes()`の順)
@@ -147,9 +154,13 @@ class NcValues {
     std::size_t Size() const { return entries_.size(); }
     /// @brief 空か (設定されている軸の数が0か)
     bool Empty() const { return entries_.empty(); }
-    /// @brief 全項目
-    /// @return 軸名とNC指令値の組の配列 (挿入順)
-    const std::vector<NcEntry>& Entries() const { return entries_; }
+    /// @brief 全項目を取得する
+    /// @return 軸名とNC指令値の組の配列 (挿入順) への参照
+    const std::vector<NcEntry>& Entries() const& { return entries_; }
+    /// @brief 一時オブジェクトから全項目を取り出す
+    /// @return 軸名とNC指令値の組の配列 (挿入順). 内部の配列を移動して返す
+    /// @note `JointVector::Values() &&`と同じく、範囲forでの参照切れを防ぐ
+    std::vector<NcEntry> Entries() && { return std::move(entries_); }
 
  private:
     /// @brief 指定された軸のインデックスを取得する
